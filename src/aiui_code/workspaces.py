@@ -180,18 +180,49 @@ class WorkspaceRegistry:
             raise KeyError(f"Unknown workspace: {workspace_id!r}")
         root = Path(rec.path)
         base = resolve_within_root(root, rel_dir)
-        skip_dirs = {".git", "node_modules", "__pycache__", ".venv", ".mypy_cache", ".pytest_cache", "dist"}
+        skip_dirs = {
+            ".git",
+            "node_modules",
+            "__pycache__",
+            ".venv",
+            ".mypy_cache",
+            ".pytest_cache",
+            ".ruff_cache",
+            "dist",
+            "build",
+        }
+        skip_files = {".DS_Store", ".coverage", ".env"}
         results: list[dict[str, Any]] = []
         for cur_root, dirs, files in os.walk(base):
-            dirs[:] = sorted(d for d in dirs if d not in skip_dirs and not d.startswith(".praisonai"))
-            for fname in sorted(files):
+            dirs[:] = sorted(
+                (d for d in dirs if d not in skip_dirs and not d.startswith(".praisonai")),
+                key=lambda d: (d.startswith("."), d.lower()),
+            )
+            visible_files = sorted(
+                (
+                    f
+                    for f in files
+                    if f not in skip_files
+                    and not f.startswith(".env.")
+                    and not f.endswith(".pyc")
+                ),
+                key=lambda f: (f.startswith("."), f.lower()),
+            )
+            for fname in visible_files:
                 full = Path(cur_root) / fname
                 try:
                     resolved = resolve_within_root(root, full)
                     rel = resolved.relative_to(root).as_posix()
                 except (SecurityError, ValueError):
                     continue
-                results.append({"path": rel, "size": full.stat().st_size if full.exists() else 0})
+                results.append(
+                    {
+                        "name": fname,
+                        "path": rel,
+                        "is_dir": False,
+                        "size": full.stat().st_size if full.exists() else 0,
+                    }
+                )
                 if len(results) >= limit:
                     return results
         return results
