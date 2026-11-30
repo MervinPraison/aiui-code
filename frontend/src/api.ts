@@ -51,6 +51,12 @@ export const codeApi = {
   getRun: (runId: string, signal?: AbortSignal) =>
     fetchJson<{ run: RunRecord; events: RunEvent[] }>(`${BASE}/runs/${encodeURIComponent(runId)}`, { signal }),
 
+  deleteRun: (runId: string) =>
+    fetchJson<{ deleted: boolean; id: string }>(`${BASE}/runs/${encodeURIComponent(runId)}`, { method: 'DELETE' }),
+
+  retryRun: (runId: string) =>
+    fetchJson<RunRecord>(`${BASE}/runs/${encodeURIComponent(runId)}/retry`, { method: 'POST', body: {} }),
+
   createRun: (payload: {
     workspace_id: string
     prompt: string

@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from praisonaiui.plugin_registry import NavGroupSpec, SettingsField, SettingsSectionSpec
+from praisonaiui.plugin_registry import LayoutSpec, NavGroupSpec, SettingsField, SettingsSectionSpec
 
 from aiui_code import __version__
 from aiui_code.routes import CodeServiceContainer, build_routes
@@ -51,6 +51,20 @@ class CodePlugin:
 
     def nav_groups(self) -> list[NavGroupSpec]:
         return [NavGroupSpec(name="Code", order=150)]
+
+    def layouts(self) -> list[LayoutSpec]:
+        return [
+            LayoutSpec(
+                id="code",
+                title="PraisonAI Code",
+                description="Full-bleed multi-agent coding workspace frame without duplicate sidebar.",
+                order=10,
+                module="code.js",
+                css="code.css",
+                home="code",
+                primary=("code",),
+            )
+        ]
 
     def settings(self) -> list[SettingsSectionSpec]:
         return [

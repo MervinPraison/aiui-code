@@ -107,6 +107,7 @@ const {{ chromium }} = require({str(pw_node_modules / '@playwright/test')!r});
   page.on('pageerror', (e) => errors.push(String(e)));
 
   await page.goto('http://127.0.0.1:{port}/code', {{ waitUntil: 'networkidle' }});
+  await page.getByTestId('aiui-code-layout').waitFor({{ timeout: 15000 }});
   await page.getByTestId('aiui-code-workspace').waitFor({{ timeout: 15000 }});
 
   // Verify workspace and both runs appear in sidebar
@@ -133,7 +134,7 @@ const {{ chromium }} = require({str(pw_node_modules / '@playwright/test')!r});
   // Verify 390px mobile responsive tabs
   await page.setViewportSize({{ width: 390, height: 844 }});
   await page.locator('.ac-mobile-tabs').waitFor({{ state: 'visible', timeout: 5000 }});
-  await page.locator('.ac-mobile-tabs').getByRole('button', {{ name: 'Thread' }}).click();
+  await page.locator('.ac-mobile-tabs').getByRole('button', {{ name: 'Chat' }}).click();
 
   if (errors.length > 0) {{
     throw new Error('Page errors: ' + errors.join('; '));

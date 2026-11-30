@@ -239,6 +239,30 @@ def attach_control_commands(cli: typer.Typer) -> None:
         data = _run_or_exit(lambda: client.interrupt(run_id))
         _emit(data, as_json, f"Interrupted {run_id}")
 
+    @runs_app.command("retry")
+    def runs_retry(
+        run_id: str = typer.Argument(..., help="Run ID to retry."),
+        url: Optional[str] = url_opt,
+        token: Optional[str] = token_opt,
+        as_json: bool = json_opt,
+    ) -> None:
+        """Retry a failed or interrupted run."""
+        client = _make_client(url, token)
+        data = _run_or_exit(lambda: client.retry_run(run_id))
+        _emit(data, as_json, f"Retrying {data['id']} (status={data['status']})")
+
+    @runs_app.command("delete")
+    def runs_delete(
+        run_id: str = typer.Argument(..., help="Run ID to delete."),
+        url: Optional[str] = url_opt,
+        token: Optional[str] = token_opt,
+        as_json: bool = json_opt,
+    ) -> None:
+        """Delete a run from the dashboard."""
+        client = _make_client(url, token)
+        data = _run_or_exit(lambda: client.delete_run(run_id))
+        _emit(data, as_json, f"Deleted run {run_id}")
+
     @runs_app.command("watch")
     def runs_watch(
         run_id: str = typer.Argument(..., help="Run ID to tail until terminal state."),

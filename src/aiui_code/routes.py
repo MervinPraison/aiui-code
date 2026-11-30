@@ -155,6 +155,20 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
             }
         )
 
+    async def delete_run(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        if not await svc.runner.delete_run(run_id):
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+        return JSONResponse({"deleted": True, "id": run_id})
+
+    async def retry_run(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        try:
+            rec = await svc.runner.retry_run(run_id)
+        except KeyError:
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+        return JSONResponse(rec.to_dict())
+
     async def post_message(request: Request) -> JSONResponse:
         run_id = request.path_params["run_id"]
         body = await _json_body(request)
@@ -391,6 +405,8 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
         Route("/runs", list_runs, methods=["GET"]),
         Route("/runs", create_run, methods=["POST"]),
         Route("/runs/{run_id}", get_run, methods=["GET"]),
+        Route("/runs/{run_id}", delete_run, methods=["DELETE"]),
+        Route("/runs/{run_id}/retry", retry_run, methods=["POST"]),
         Route("/runs/{run_id}/message", post_message, methods=["POST"]),
         Route("/runs/{run_id}/steer", post_steer, methods=["POST"]),
         Route("/runs/{run_id}/interrupt", post_interrupt, methods=["POST"]),

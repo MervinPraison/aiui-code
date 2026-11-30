@@ -157,6 +157,12 @@ class CodeClient:
     def get_run(self, run_id: str) -> dict[str, Any]:
         return self._request("GET", f"/runs/{urllib.parse.quote(run_id, safe='')}")
 
+    def delete_run(self, run_id: str) -> dict[str, Any]:
+        return self._request("DELETE", f"/runs/{urllib.parse.quote(run_id, safe='')}")
+
+    def retry_run(self, run_id: str) -> dict[str, Any]:
+        return self._request("POST", f"/runs/{urllib.parse.quote(run_id, safe='')}/retry", body={})
+
     def send_message(
         self,
         run_id: str,

@@ -1,4 +1,5 @@
-import { registerCommand, registerPage } from '@aiui/sdk'
+import { registerCommand, registerLayout, registerPage } from '@aiui/sdk'
+import { CodeLayout } from './CodeLayout'
 import { CodeWorkspacePage } from './CodeWorkspacePage'
 import './styles.css'
 
@@ -15,11 +16,20 @@ function ensureStylesheet(): void {
 
 ensureStylesheet()
 
+registerLayout(
+  'code',
+  {
+    title: 'PraisonAI Code',
+    description: 'Full-bleed multi-agent coding workspace frame.',
+  },
+  CodeLayout,
+)
+
 registerPage('code', CodeWorkspacePage)
 
 registerCommand({
   id: 'code.new-run',
-  title: 'New coding agent run',
+  title: 'New coding task',
   group: 'PraisonAI Code',
   run: () => {
     window.dispatchEvent(new CustomEvent('aiui-code:new-run'))

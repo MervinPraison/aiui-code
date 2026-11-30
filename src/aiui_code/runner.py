@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import shutil
 import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Protocol
 
 from aiui_code.approvals import ApprovalInbox, WebApprovalBackend
@@ -117,6 +119,13 @@ def format_line_comments_prompt(text: str, line_comments: list[dict[str, Any]] |
     return "\n".join(lines)
 
 
+def _prompt_slug(prompt: str, run_id: str) -> str:
+    """Build a short human-readable worktree slug like `list-files-a1b2`."""
+    words = re.findall(r"[a-zA-Z0-9]+", (prompt or "").lower())
+    stem = "-".join(words[:3])[:24].strip("-") or "task"
+    return f"{stem}-{run_id[-4:]}"
+
+
 class LocalCodeRunner:
     """Runs concurrent coding agents locally across workspaces and isolated git worktrees."""
 
@@ -171,7 +180,7 @@ class LocalCodeRunner:
             raise ValueError(f"Unsupported mode: {mode!r}")
 
         run_id = f"run_{uuid.uuid4().hex[:10]}"
-        wt_slug = f"run-{run_id[-8:]}"
+        wt_slug = _prompt_slug(clean_prompt, run_id)
         cwd = ws.path
         branch = ws.branch
         is_worktree = False
@@ -275,6 +284,44 @@ class LocalCodeRunner:
             rec.updated_at = datetime.now(timezone.utc).isoformat()
             self.events.publish(run_id, "run.interrupted", rec.to_dict())
         return {"interrupted": True, "run_id": run_id}
+
+    async def delete_run(self, run_id: str) -> bool:
+        """Stop (if running) and remove a run record from memory."""
+        rec = self._runs.get(run_id)
+        if rec is None:
+            return False
+        task = self._tasks.pop(run_id, None)
+        flag = self._cancel_flags.pop(run_id, None)
+        if flag:
+            flag.set()
+        self.approvals.cancel_for_run(run_id)
+        if task is not None and not task.done():
+            task.cancel()
+        self._runs.pop(run_id, None)
+        self.events.publish("_ui", "run.deleted", {"id": run_id})
+        return True
+
+    async def retry_run(self, run_id: str) -> RunRecord:
+        """Retry a failed or interrupted run using its latest user prompt."""
+        rec = self._runs.get(run_id)
+        if rec is None:
+            raise KeyError(f"Unknown run: {run_id!r}")
+        history = self.events.history(run_id)
+        last_prompt = ""
+        for ev in reversed(history):
+            if ev["type"] == "message.user":
+                last_prompt = str(ev["payload"].get("text") or "").strip()
+                if last_prompt:
+                    break
+        if not last_prompt:
+            last_prompt = rec.title
+        rec.status = "running"
+        rec.error = ""
+        rec.updated_at = datetime.now(timezone.utc).isoformat()
+        self._cancel_flags[run_id] = asyncio.Event()
+        self.events.publish(run_id, "run.retried", rec.to_dict())
+        self._launch_turn(rec, last_prompt)
+        return rec
 
     def _launch_turn(self, rec: RunRecord, prompt: str) -> None:
         task = asyncio.create_task(self._execute_turn(rec, prompt), name=f"aiui-code-{rec.id}")
@@ -408,32 +455,70 @@ class LocalCodeRunner:
         return text
 
     async def _run_cli_backend(self, rec: RunRecord, prompt: str, cancel: asyncio.Event) -> str:
-        """Stream live CliBackendDelta chunks from praisonai_code.cli_backends."""
+        """Stream live CliBackendDelta chunks from praisonai_code.cli_backends inside rec.cwd."""
+        import os
+
         from praisonai_code.cli_backends import registry as cbr
 
         backend = cbr.resolve_cli_backend(rec.engine)
         if backend is None:
             raise RuntimeError(f"CLI backend {rec.engine!r} is not registered")
 
+        def _extract_delta_text(delta: Any) -> str:
+            text = str(getattr(delta, "content", "") or "")
+            if text:
+                return text
+            meta = getattr(delta, "metadata", None)
+            if not isinstance(meta, dict):
+                return ""
+            if isinstance(meta.get("result"), str):
+                return meta["result"]
+            ev_delta = meta.get("delta")
+            if isinstance(ev_delta, dict) and isinstance(ev_delta.get("text"), str):
+                return ev_delta["text"]
+            msg = meta.get("message")
+            if isinstance(msg, dict) and isinstance(msg.get("content"), list):
+                parts = [str(p.get("text", "")) for p in msg["content"] if isinstance(p, dict) and p.get("type") == "text"]
+                return "".join(parts)
+            return ""
+
         chunks: list[str] = []
-        kwargs: dict[str, Any] = {"working_directory": rec.cwd}
+        kwargs: dict[str, Any] = {}
         if rec.model:
             kwargs["model"] = rec.model
 
-        async for delta in backend.stream(prompt, **kwargs):
-            if cancel.is_set():
-                break
-            kind = str(getattr(delta, "kind", "text") or "text")
-            content = str(getattr(delta, "content", "") or "")
-            if not content:
-                continue
-            if kind in {"tool_call", "tool"}:
-                self.events.publish(rec.id, "tool.call", {"tool": str(getattr(delta, "tool_name", "tool")), "output": content})
-            elif kind == "thinking":
-                self.events.publish(rec.id, "step.thinking", {"text": content})
-            else:
-                chunks.append(content)
-                self.events.publish(rec.id, "message.delta", {"text": content})
+        # Ensure CLI backends run inside the isolated workspace/worktree directory.
+        prev_cwd = os.getcwd()
+        os.chdir(rec.cwd)
+        try:
+            async for delta in backend.stream(prompt, **kwargs):
+                if cancel.is_set():
+                    break
+                delta_type = str(getattr(delta, "type", "") or getattr(delta, "kind", "text") or "text")
+                content = _extract_delta_text(delta)
+                if delta_type == "error":
+                    raise RuntimeError(content or f"{rec.engine} returned an error")
+                if not content:
+                    continue
+                if delta_type in {"tool_call", "tool", "tool_use"}:
+                    meta = getattr(delta, "metadata", {}) or {}
+                    tool_name = str(meta.get("name") or getattr(delta, "tool_name", "tool"))
+                    self.events.publish(rec.id, "tool.call", {"tool": tool_name, "output": content})
+                elif delta_type == "thinking":
+                    self.events.publish(rec.id, "step.thinking", {"text": content})
+                elif delta_type in {"result", "assistant"}:
+                    # Final summary frame — only append if nothing streamed yet to avoid duplication.
+                    if not chunks:
+                        chunks.append(content)
+                        self.events.publish(rec.id, "message.delta", {"text": content})
+                else:
+                    chunks.append(content)
+                    self.events.publish(rec.id, "message.delta", {"text": content})
+        finally:
+            try:
+                os.chdir(prev_cwd)
+            except OSError:
+                pass
         return "".join(chunks)
 
     def _build_workspace_tools(
@@ -455,7 +540,7 @@ class LocalCodeRunner:
                 return f"Not a directory: {rel_dir}"
             entries: list[str] = []
             for child in sorted(target.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
-                if child.name in {".git", "node_modules", "__pycache__", ".venv"}:
+                if child.name in {".git", "node_modules", "__pycache__", ".venv", ".DS_Store", ".pytest_cache", ".ruff_cache", ".mypy_cache"}:
                     continue
                 entries.append(f"{child.name}/" if child.is_dir() else child.name)
                 if len(entries) >= 200:
@@ -475,7 +560,37 @@ class LocalCodeRunner:
             self.events.publish(rec.id, "tool.result", {"tool": "read_workspace_file", "output": f"Read {len(content)} chars from {path}"})
             return content
 
-        tools: list[Any] = [list_workspace_files, read_workspace_file]
+        def search_workspace_files(query: str, rel_dir: str = ".") -> str:
+            """Search for a case-insensitive text query across workspace files."""
+            q = (query or "").strip()
+            if not q:
+                return "Empty search query."
+            target = resolve_within_root(root, rel_dir or ".")
+            self.events.publish(rec.id, "tool.call", {"tool": "search_workspace_files", "arguments": {"query": q, "rel_dir": rel_dir}})
+            matches: list[str] = []
+            skip = {".git", "node_modules", "__pycache__", ".venv", "dist", "build"}
+            q_low = q.lower()
+            for path_obj in target.rglob("*"):
+                if any(part in skip for part in path_obj.parts) or not path_obj.is_file():
+                    continue
+                try:
+                    resolved = resolve_within_root(root, path_obj)
+                    if resolved.stat().st_size > 250_000:
+                        continue
+                    for idx, line in enumerate(resolved.read_text(encoding="utf-8", errors="ignore").splitlines(), start=1):
+                        if q_low in line.lower():
+                            rel = resolved.relative_to(Path(root).resolve()).as_posix()
+                            matches.append(f"{rel}:{idx}: {line.strip()[:140]}")
+                            if len(matches) >= 50:
+                                break
+                except Exception:
+                    continue
+                if len(matches) >= 50:
+                    break
+            self.events.publish(rec.id, "tool.result", {"tool": "search_workspace_files", "output": f"{len(matches)} matches"})
+            return "\n".join(matches) or f"No matches found for {q!r}."
+
+        tools: list[Any] = [list_workspace_files, read_workspace_file, search_workspace_files]
         if rec.mode == "plan":
             return tools
 
@@ -500,7 +615,33 @@ class LocalCodeRunner:
             self.events.publish(rec.id, "tool.result", {"tool": "write_workspace_file", "approved": True, "output": f"Wrote {len(content)} chars to {path}"})
             return f"Wrote {path} ({len(content)} chars)."
 
-        tools.append(write_workspace_file)
+        def edit_workspace_file(path: str, old_text: str, new_text: str) -> str:
+            """Replace an exact snippet inside a workspace file."""
+            target = resolve_within_root(root, path)
+            if not target.is_file():
+                return f"File not found: {path}"
+            current = target.read_text(encoding="utf-8", errors="replace")
+            if old_text not in current:
+                return f"Target text not found in {path}."
+            self.events.publish(rec.id, "tool.call", {"tool": "edit_workspace_file", "arguments": {"path": path}})
+            if rec.mode == "safe":
+                req = SimpleNamespace(
+                    tool_name="edit_workspace_file",
+                    arguments={"path": path},
+                    risk_level="medium",
+                    context={"diff_preview": f"--- a/{path}\n-{old_text[:300]}\n+++ b/{path}\n+{new_text[:300]}"},
+                )
+                decision = approval_backend.request_approval_sync(req)
+                approved = getattr(decision, "approved", False) if not isinstance(decision, dict) else bool(decision.get("approved"))
+                if not approved:
+                    self.events.publish(rec.id, "tool.result", {"tool": "edit_workspace_file", "approved": False, "output": f"Denied edit to {path}"})
+                    return f"User denied edit to {path}."
+            updated = current.replace(old_text, new_text, 1)
+            target.write_text(updated, encoding="utf-8")
+            self.events.publish(rec.id, "tool.result", {"tool": "edit_workspace_file", "approved": True, "output": f"Edited {path}"})
+            return f"Updated {path}."
+
+        tools.extend([write_workspace_file, edit_workspace_file])
         return tools
 
     def _build_conversation_prompt(self, rec: RunRecord, prompt: str) -> str:
@@ -526,7 +667,7 @@ class LocalCodeRunner:
         approval_backend: WebApprovalBackend,
     ) -> str:
         """Run a PraisonAI Agent lazily inside the workspace/worktree with contained tools."""
-        self.events.publish(rec.id, "step.thinking", {"text": f"Running PraisonAI coding agent in {rec.cwd} ({rec.mode} mode)..."})
+        self.events.publish(rec.id, "step.thinking", {"text": f"Working in {rec.workspace_name} ({rec.mode} mode)..."})
         tools = self._build_workspace_tools(rec, approval_backend)
         full_prompt = self._build_conversation_prompt(rec, prompt)
 
@@ -540,15 +681,17 @@ class LocalCodeRunner:
             )
             instructions = (
                 f"You are PraisonAI Code operating inside workspace directory: {rec.cwd}. "
-                f"Branch: {rec.branch or 'default'}. {mode_rule}"
+                f"Branch: {rec.branch or 'default'}. {mode_rule} "
+                "Always use the provided workspace tools (list_workspace_files, read_workspace_file, search_workspace_files) "
+                "to inspect real files instead of guessing."
             )
             kwargs: dict[str, Any] = {
                 "name": agent_name,
                 "role": "Software Engineer",
-                "goal": "Implement and verify requested code changes accurately",
+                "goal": "Inspect, implement, and verify requested code changes accurately",
                 "instructions": instructions,
                 "tools": tools,
-                "verbose": False,
+                "output": "silent",
             }
             if rec.model:
                 kwargs["llm"] = rec.model

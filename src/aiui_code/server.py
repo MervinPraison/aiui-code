@@ -53,7 +53,10 @@ def create_code_app(
         # shell hosts exclusively the configured CodePlugin instance.
         get_plugin_registry().reset()
         return create_shell_app(
-            config={"site": {"title": "PraisonAI Code"}},
+            config={
+                "site": {"title": "PraisonAI Code"},
+                "layout": {"default": "code"},
+            },
             plugins=[inst],
             require_auth=require_auth,
             csp=_csp,

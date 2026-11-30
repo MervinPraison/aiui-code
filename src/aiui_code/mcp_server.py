@@ -152,6 +152,22 @@ MCP_TOOLS: list[dict[str, Any]] = [
         ),
     },
     {
+        "name": "code_retry_run",
+        "description": "Retry a failed or interrupted run using its latest prompt.",
+        "inputSchema": _obj_schema(
+            {"run_id": {"type": "string", "description": "Run ID."}},
+            required=["run_id"],
+        ),
+    },
+    {
+        "name": "code_delete_run",
+        "description": "Stop (if running) and delete a run from the dashboard.",
+        "inputSchema": _obj_schema(
+            {"run_id": {"type": "string", "description": "Run ID."}},
+            required=["run_id"],
+        ),
+    },
+    {
         "name": "code_get_diff",
         "description": "Get changed files, +/- line stats, and unified diff patches for a run's workspace/worktree.",
         "inputSchema": _obj_schema(
@@ -477,6 +493,10 @@ def _dispatch_client_tool(client: CodeClient, name: str, args: dict[str, Any]) -
         return client.steer(str(args["run_id"]), str(args["instruction"]))
     if name == "code_stop_run":
         return client.interrupt(str(args["run_id"]))
+    if name == "code_retry_run":
+        return client.retry_run(str(args["run_id"]))
+    if name == "code_delete_run":
+        return client.delete_run(str(args["run_id"]))
     if name == "code_get_diff":
         return client.diff(str(args["run_id"]))
     if name == "code_commit_run":
@@ -580,6 +600,14 @@ async def _dispatch_service_tool(svc: Any, name: str, args: dict[str, Any]) -> A
         return await svc.runner.steer(str(args["run_id"]), str(args["instruction"]))
     if name == "code_stop_run":
         return await svc.runner.interrupt(str(args["run_id"]))
+    if name == "code_retry_run":
+        rec = await svc.runner.retry_run(str(args["run_id"]))
+        return rec.to_dict()
+    if name == "code_delete_run":
+        run_id = str(args["run_id"])
+        if not await svc.runner.delete_run(run_id):
+            raise KeyError(f"Run not found: {run_id!r}")
+        return {"deleted": True, "id": run_id}
     if name == "code_get_diff":
         rec = svc.runner.get_run(str(args["run_id"]))
         if rec is None:

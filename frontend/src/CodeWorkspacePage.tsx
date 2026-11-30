@@ -3,6 +3,7 @@ import { notifications, notify, useLiveData } from '@aiui/sdk'
 import { codeApi } from './api'
 import { InboxDrawer } from './components/InboxDrawer'
 import { NewRunModal } from './components/NewRunModal'
+import { NewTaskComposer } from './components/NewTaskComposer'
 import { RunThread } from './components/RunThread'
 import { TerminalPane } from './components/TerminalPane'
 import { WorkspaceSidebar } from './components/WorkspaceSidebar'
@@ -58,7 +59,13 @@ function useRunStream(runId: string) {
           try {
             const ev = JSON.parse(String(msg.data)) as RunEvent
             setEvents((prev) => (prev.some((x) => x.seq === ev.seq) ? prev : [...prev, ev]))
-            if (ev.type === 'run.completed' || ev.type === 'run.failed' || ev.type === 'run.interrupted' || ev.type === 'diff.updated') {
+            if (
+              ev.type === 'run.completed' ||
+              ev.type === 'run.failed' ||
+              ev.type === 'run.interrupted' ||
+              ev.type === 'run.retried' ||
+              ev.type === 'diff.updated'
+            ) {
               void refresh()
             }
           } catch {
@@ -95,18 +102,13 @@ export function CodeWorkspacePage() {
   const terminalEnabled = healthData.data?.terminal_enabled ?? false
 
   const [activeRunId, setActiveRunId] = useState('')
+  const [composerWsId, setComposerWsId] = useState('')
   const [splitRunId, setSplitRunId] = useState('')
   const [rightTab, setRightTab] = useState<RightTab>('diff')
-  const [mobileTab, setMobileTab] = useState<MobileTab>('runs')
-  const [newRunWsId, setNewRunWsId] = useState<string | null>(null)
+  const [mobileTab, setMobileTab] = useState<MobileTab>('thread')
+  const [modalWsId, setModalWsId] = useState<string | null>(null)
+  const [showInspector, setShowInspector] = useState(true)
 
-  useEffect(() => {
-    if (!activeRunId && runs.length > 0) {
-      setActiveRunId(runs[0].id)
-    }
-  }, [activeRunId, runs])
-
-  // Keep latest refresh functions in a ref so the global WS opens once and never drops frames.
   const refreshersRef = useRef({
     workspaces: wsData.refresh,
     runs: runsData.refresh,
@@ -135,7 +137,7 @@ export function CodeWorkspacePage() {
             const ev = JSON.parse(String(msg.data)) as RunEvent
             if (ev.type === 'approval.requested') {
               const tool = String(ev.payload.tool_name || 'tool')
-              notify('Approval required', { description: `${tool} requested in run ${ev.run_id}` })
+              notify('Approval required', { description: `${tool} requested in task ${ev.run_id}` })
               notifications.push({
                 title: `Approval needed: ${tool}`,
                 type: 'warning',
@@ -157,11 +159,14 @@ export function CodeWorkspacePage() {
               }
               if (p.tab === 'diff' || p.tab === 'inbox' || p.tab === 'terminal') {
                 setRightTab(p.tab)
+                setShowInspector(true)
                 if (p.tab === 'diff' || p.tab === 'inbox') setMobileTab(p.tab)
               }
               if (p.open_new_run === true) {
                 const wsTarget = typeof p.workspace_id === 'string' && p.workspace_id ? p.workspace_id : ''
-                setNewRunWsId(wsTarget)
+                setActiveRunId('')
+                if (wsTarget) setComposerWsId(wsTarget)
+                setMobileTab('thread')
               }
               if (p.refresh === true || p.run_id || p.split_run_id) {
                 void refreshersRef.current.workspaces()
@@ -185,9 +190,14 @@ export function CodeWorkspacePage() {
 
   // Command palette bridge events
   useEffect(() => {
-    const onNew = () => setNewRunWsId(workspaces[0]?.id ?? '')
+    const onNew = () => {
+      setActiveRunId('')
+      setSplitRunId('')
+      setMobileTab('thread')
+    }
     const onInbox = () => {
       setRightTab('inbox')
+      setShowInspector(true)
       setMobileTab('inbox')
     }
     window.addEventListener('aiui-code:new-run', onNew)
@@ -196,7 +206,7 @@ export function CodeWorkspacePage() {
       window.removeEventListener('aiui-code:new-run', onNew)
       window.removeEventListener('aiui-code:open-inbox', onInbox)
     }
-  }, [workspaces])
+  }, [])
 
   const primary = useRunStream(activeRunId)
   const secondary = useRunStream(splitRunId)
@@ -209,6 +219,13 @@ export function CodeWorkspacePage() {
       if (splitRunId === runId) setSplitRunId('')
     }
     setMobileTab('thread')
+  }
+
+  const handleDeleteRun = async (runId: string) => {
+    await codeApi.deleteRun(runId)
+    if (activeRunId === runId) setActiveRunId('')
+    if (splitRunId === runId) setSplitRunId('')
+    await runsData.refresh()
   }
 
   const handleCreateRun = async (payload: {
@@ -235,8 +252,18 @@ export function CodeWorkspacePage() {
     await wsData.refresh()
   }
 
+  const openInlineNewTask = (wsId?: string) => {
+    setActiveRunId('')
+    setSplitRunId('')
+    if (wsId) setComposerWsId(wsId)
+    setMobileTab('thread')
+  }
+
   return (
-    <div className={`ac-shell ac-mobile-${mobileTab}`} data-testid="aiui-code-workspace">
+    <div
+      className={`ac-shell ac-mobile-${mobileTab} ${showInspector ? '' : 'ac-inspector-collapsed'}`}
+      data-testid="aiui-code-workspace"
+    >
       <nav className="ac-mobile-tabs" aria-label="Workspace sections">
         {(['runs', 'thread', 'diff', 'inbox'] as const).map((tab) => (
           <button
@@ -245,10 +272,19 @@ export function CodeWorkspacePage() {
             className={`ac-mobile-tab ${mobileTab === tab ? 'is-active' : ''}`}
             onClick={() => {
               setMobileTab(tab)
-              if (tab === 'diff' || tab === 'inbox') setRightTab(tab)
+              if (tab === 'diff' || tab === 'inbox') {
+                setRightTab(tab)
+                setShowInspector(true)
+              }
             }}
           >
-            {tab === 'inbox' && pendingCount > 0 ? `Inbox (${pendingCount})` : tab[0].toUpperCase() + tab.slice(1)}
+            {tab === 'runs'
+              ? 'Tasks'
+              : tab === 'thread'
+                ? 'Chat'
+                : tab === 'inbox' && pendingCount > 0
+                  ? `Inbox (${pendingCount})`
+                  : tab[0].toUpperCase() + tab.slice(1)}
           </button>
         ))}
       </nav>
@@ -262,11 +298,13 @@ export function CodeWorkspacePage() {
           splitRunId={splitRunId}
           pendingApprovals={pendingCount}
           onSelectRun={handleSelectRun}
-          onNewRun={(wsId) => setNewRunWsId(wsId ?? workspaces[0]?.id ?? '')}
+          onDeleteRun={handleDeleteRun}
+          onNewRun={openInlineNewTask}
           onAddWorkspace={handleAddWorkspace}
           onRemoveWorkspace={handleRemoveWorkspace}
           onOpenInbox={() => {
             setRightTab('inbox')
+            setShowInspector(true)
             setMobileTab('inbox')
           }}
         />
@@ -284,30 +322,23 @@ export function CodeWorkspacePage() {
             }}
             onOpenDiff={() => {
               setRightTab('diff')
+              setShowInspector(true)
               setMobileTab('diff')
             }}
           />
         ) : (
-          <div className="ac-empty-center">
-            <h2>PraisonAI Code Workspace</h2>
-            <p className="ac-muted">
-              Launch parallel coding agents across local folders and isolated git worktrees. Cmd/Ctrl-click a second run to compare side-by-side.
-            </p>
-            <button
-              type="button"
-              className="ac-btn ac-btn-primary"
-              disabled={workspaces.length === 0}
-              onClick={() => setNewRunWsId(workspaces[0]?.id ?? '')}
-            >
-              + New Agent Run
-            </button>
-          </div>
+          <NewTaskComposer
+            workspaces={workspaces}
+            engines={engines}
+            defaultWorkspaceId={composerWsId || workspaces[0]?.id}
+            onCreate={handleCreateRun}
+          />
         )}
 
         {splitRunId && secondary.run && (
           <div className="ac-split-pane">
             <div className="ac-split-bar">
-              <span>Split comparison: {secondary.run.title}</span>
+              <span>Comparing: {secondary.run.title}</span>
               <button type="button" className="ac-btn ac-btn-xs" onClick={() => setSplitRunId('')}>
                 Close split
               </button>
@@ -325,80 +356,108 @@ export function CodeWorkspacePage() {
         )}
       </main>
 
-      <section className="ac-col-right" aria-label="Diff review, Inbox, and Terminal">
-        <div className="ac-right-tabs" role="tablist">
+      {showInspector ? (
+        <section className="ac-col-right" aria-label="Changes, Inbox, and Terminal">
+          <div className="ac-right-tabs" role="tablist">
+            <div className="ac-tab-group">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={rightTab === 'diff'}
+                className={`ac-tab ${rightTab === 'diff' ? 'is-active' : ''}`}
+                onClick={() => setRightTab('diff')}
+              >
+                Changes{primary.run ? ` (${primary.run.changed_files})` : ''}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={rightTab === 'inbox'}
+                className={`ac-tab ${rightTab === 'inbox' ? 'is-active' : ''}`}
+                onClick={() => setRightTab('inbox')}
+              >
+                Inbox{pendingCount > 0 ? ` (${pendingCount})` : ''}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={rightTab === 'terminal'}
+                className={`ac-tab ${rightTab === 'terminal' ? 'is-active' : ''}`}
+                onClick={() => setRightTab('terminal')}
+              >
+                Terminal
+              </button>
+            </div>
+            <button
+              type="button"
+              className="ac-icon-btn"
+              aria-label="Hide right panel"
+              title="Hide inspector panel"
+              onClick={() => setShowInspector(false)}
+            >
+              ›
+            </button>
+          </div>
+
+          <div className="ac-right-body">
+            {rightTab === 'diff' && primary.run && (
+              <DiffReviewPane
+                run={primary.run}
+                diff={primary.diff}
+                onRefresh={() => void primary.refresh()}
+                onCommentsSent={() => {
+                  void primary.refresh()
+                  void runsData.refresh()
+                }}
+              />
+            )}
+            {rightTab === 'diff' && !primary.run && (
+              <div className="ac-empty-panel">
+                <strong>Live File Changes</strong>
+                <p>Start or select a task to inspect line-by-line diffs, add inline review comments, commit, or merge safely.</p>
+              </div>
+            )}
+            {rightTab === 'inbox' && (
+              <InboxDrawer
+                approvals={approvals}
+                runs={runs}
+                onRefresh={() => {
+                  void approvalsData.refresh()
+                  void runsData.refresh()
+                  void primary.refresh()
+                }}
+                onSelectRun={(id) => handleSelectRun(id, false)}
+              />
+            )}
+            {rightTab === 'terminal' && (
+              <TerminalPane
+                workspaceId={primary.run?.workspace_id ?? workspaces[0]?.id ?? ''}
+                terminalEnabled={terminalEnabled}
+                events={primary.events}
+              />
+            )}
+          </div>
+        </section>
+      ) : (
+        <div className="ac-inspector-rail">
           <button
             type="button"
-            role="tab"
-            aria-selected={rightTab === 'diff'}
-            className={`ac-tab ${rightTab === 'diff' ? 'is-active' : ''}`}
-            onClick={() => setRightTab('diff')}
+            className="ac-icon-btn"
+            aria-label="Show right panel"
+            title="Show Changes / Inbox / Terminal"
+            onClick={() => setShowInspector(true)}
           >
-            Diff{primary.run ? ` (${primary.run.changed_files})` : ''}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={rightTab === 'inbox'}
-            className={`ac-tab ${rightTab === 'inbox' ? 'is-active' : ''}`}
-            onClick={() => setRightTab('inbox')}
-          >
-            Inbox{pendingCount > 0 ? ` (${pendingCount})` : ''}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={rightTab === 'terminal'}
-            className={`ac-tab ${rightTab === 'terminal' ? 'is-active' : ''}`}
-            onClick={() => setRightTab('terminal')}
-          >
-            Terminal
+            ‹
           </button>
         </div>
+      )}
 
-        <div className="ac-right-body">
-          {rightTab === 'diff' && primary.run && (
-            <DiffReviewPane
-              run={primary.run}
-              diff={primary.diff}
-              onRefresh={() => void primary.refresh()}
-              onCommentsSent={() => {
-                void primary.refresh()
-                void runsData.refresh()
-              }}
-            />
-          )}
-          {rightTab === 'diff' && !primary.run && (
-            <div className="ac-empty">Select or start a run to inspect live file diffs.</div>
-          )}
-          {rightTab === 'inbox' && (
-            <InboxDrawer
-              approvals={approvals}
-              runs={runs}
-              onRefresh={() => {
-                void approvalsData.refresh()
-                void runsData.refresh()
-                void primary.refresh()
-              }}
-              onSelectRun={(id) => handleSelectRun(id, false)}
-            />
-          )}
-          {rightTab === 'terminal' && (
-            <TerminalPane
-              workspaceId={primary.run?.workspace_id ?? workspaces[0]?.id ?? ''}
-              terminalEnabled={terminalEnabled}
-              events={primary.events}
-            />
-          )}
-        </div>
-      </section>
-
-      {newRunWsId !== null && (
+      {modalWsId !== null && (
         <NewRunModal
           workspaces={workspaces}
           engines={engines}
-          defaultWorkspaceId={newRunWsId || workspaces[0]?.id}
-          onClose={() => setNewRunWsId(null)}
+          defaultWorkspaceId={modalWsId || workspaces[0]?.id}
+          onClose={() => setModalWsId(null)}
           onCreate={handleCreateRun}
         />
       )}

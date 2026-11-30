@@ -32,7 +32,10 @@ class CheckpointBridge:
             cp = await h.save(message or "aiui-code turn")
         else:
             cp = await _maybe_await(await asyncio.to_thread(h.save, message or "aiui-code turn"))
-        cp_id = getattr(cp, "id", None) or (cp.get("id") if isinstance(cp, dict) else str(cp or ""))
+        if isinstance(cp, bool):
+            cp_id = None
+        else:
+            cp_id = getattr(cp, "id", None) or (cp.get("id") if isinstance(cp, dict) else (str(cp) if cp else None))
         return {"available": True, "checkpoint_id": cp_id}
 
     async def list_checkpoints(self, workspace_dir: Path | str) -> list[dict[str, Any]]:

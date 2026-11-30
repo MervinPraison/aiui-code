@@ -202,7 +202,7 @@ export function DiffReviewPane({ run, diff, onRefresh, onCommentsSent }: DiffRev
           <div className="ac-diff-code" role="region" aria-label={activeFile?.path || 'Diff'}>
             <div className="ac-diff-file-head">
               <code>{activeFile?.path}</code>
-              <span className="ac-muted">Click any line to add an inline review comment</span>
+              <span className="ac-muted">Click any line to comment</span>
             </div>
 
             {mode === 'unified' ? (
