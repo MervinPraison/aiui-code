@@ -1,0 +1,357 @@
+"""Starlette HTTP and WebSocket routes for aiui-code mounted at /api/plugins/code/*."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import Any
+
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import BaseRoute, Route, WebSocketRoute
+from starlette.websockets import WebSocket, WebSocketDisconnect
+
+from aiui_code.approvals import ApprovalInbox
+from aiui_code.checkpoints import CheckpointBridge
+from aiui_code.events import RunEventBus
+from aiui_code.git_diff import GitDiffService
+from aiui_code.pty_service import PtySessionManager
+from aiui_code.runner import LocalCodeRunner, probe_engines
+from aiui_code.security import SecurityError
+from aiui_code.workspaces import WorkspaceRegistry
+from aiui_code.worktrees import WorktreeService
+
+
+class CodeServiceContainer:
+    """Holds all domain services for one CodePlugin instance."""
+
+    def __init__(
+        self,
+        *,
+        state_dir: Path | None = None,
+        allow_web_add: bool = True,
+        enable_terminal: bool = False,
+    ) -> None:
+        self.events = RunEventBus()
+        self.workspaces = WorkspaceRegistry(state_dir=state_dir, allow_web_add=allow_web_add)
+        self.worktrees = WorktreeService()
+        self.diffs = GitDiffService()
+        self.checkpoints = CheckpointBridge()
+        self.approvals = ApprovalInbox(self.events)
+        self.runner = LocalCodeRunner(
+            workspaces=self.workspaces,
+            worktrees=self.worktrees,
+            diffs=self.diffs,
+            checkpoints=self.checkpoints,
+            events=self.events,
+            approvals=self.approvals,
+        )
+        self.pty = PtySessionManager(enabled=enable_terminal)
+
+    async def shutdown(self) -> None:
+        await self.runner.shutdown()
+        await self.pty.shutdown()
+
+
+async def _json_body(request: Request) -> dict[str, Any]:
+    try:
+        raw = await request.json()
+    except ValueError:
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
+    """Return all HTTP and WebSocket routes relative to /api/plugins/code."""
+
+    async def health(request: Request) -> JSONResponse:
+        return JSONResponse(
+            {
+                "status": "ok",
+                "workspaces": len(svc.workspaces.list()),
+                "runs": len(svc.runner.list_runs()),
+                "pending_approvals": len(svc.approvals.list(status="pending")),
+                "terminal_enabled": svc.pty.enabled,
+            }
+        )
+
+    async def list_engines(request: Request) -> JSONResponse:
+        return JSONResponse({"engines": probe_engines()})
+
+    async def list_workspaces(request: Request) -> JSONResponse:
+        return JSONResponse(
+            {
+                "workspaces": [w.to_dict() for w in svc.workspaces.list()],
+                "allow_web_add": svc.workspaces.allow_web_add,
+            }
+        )
+
+    async def add_workspace(request: Request) -> JSONResponse:
+        body = await _json_body(request)
+        path = str(body.get("path") or "").strip()
+        name = str(body.get("name") or "").strip() or None
+        if not path:
+            return JSONResponse({"error": "Workspace path is required"}, status_code=400)
+        try:
+            rec = svc.workspaces.add(path, name=name, from_web=True)
+        except SecurityError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=403)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return JSONResponse(rec.to_dict(), status_code=201)
+
+    async def delete_workspace(request: Request) -> JSONResponse:
+        ws_id = request.path_params["ws_id"]
+        if not svc.workspaces.remove(ws_id):
+            return JSONResponse({"error": "Workspace not found"}, status_code=404)
+        return JSONResponse({"removed": True, "id": ws_id})
+
+    async def list_workspace_files(request: Request) -> JSONResponse:
+        ws_id = request.path_params["ws_id"]
+        rel_dir = request.query_params.get("dir", ".")
+        try:
+            files = svc.workspaces.list_files(ws_id, rel_dir=rel_dir)
+        except KeyError:
+            return JSONResponse({"error": "Workspace not found"}, status_code=404)
+        except SecurityError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=403)
+        return JSONResponse({"workspace_id": ws_id, "files": files})
+
+    async def list_runs(request: Request) -> JSONResponse:
+        ws_id = request.query_params.get("workspace_id") or None
+        return JSONResponse({"runs": svc.runner.list_runs(workspace_id=ws_id)})
+
+    async def create_run(request: Request) -> JSONResponse:
+        body = await _json_body(request)
+        try:
+            rec = await svc.runner.start_run(
+                workspace_id=str(body.get("workspace_id") or ""),
+                prompt=str(body.get("prompt") or ""),
+                engine=str(body.get("engine") or "praisonai"),
+                model=str(body.get("model") or ""),
+                mode=str(body.get("mode") or "safe"),
+                use_worktree=bool(body.get("worktree", True)),
+                title=str(body.get("title") or ""),
+            )
+        except KeyError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=404)
+        except (ValueError, SecurityError) as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return JSONResponse(rec.to_dict(), status_code=201)
+
+    async def get_run(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        rec = svc.runner.get_run(run_id)
+        if rec is None:
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+        return JSONResponse(
+            {
+                "run": rec.to_dict(),
+                "events": svc.events.history(run_id),
+            }
+        )
+
+    async def post_message(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        body = await _json_body(request)
+        comments = body.get("line_comments") if isinstance(body.get("line_comments"), list) else None
+        try:
+            rec = await svc.runner.send_message(run_id, str(body.get("text") or ""), line_comments=comments)
+        except KeyError:
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return JSONResponse(rec.to_dict())
+
+    async def post_steer(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        body = await _json_body(request)
+        try:
+            res = await svc.runner.steer(run_id, str(body.get("instruction") or body.get("text") or ""))
+        except KeyError:
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return JSONResponse(res)
+
+    async def post_interrupt(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        try:
+            res = await svc.runner.interrupt(run_id)
+        except KeyError:
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+        return JSONResponse(res)
+
+    async def get_run_diff(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        rec = svc.runner.get_run(run_id)
+        if rec is None:
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+        summary = await svc.diffs.diff_summary(rec.cwd)
+        return JSONResponse(summary)
+
+    async def post_commit(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        rec = svc.runner.get_run(run_id)
+        if rec is None:
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+        body = await _json_body(request)
+        try:
+            res = await svc.diffs.commit(rec.cwd, str(body.get("message") or ""))
+        except (ValueError, RuntimeError) as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return JSONResponse(res)
+
+    async def post_worktree_merge(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        rec = svc.runner.get_run(run_id)
+        if rec is None:
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+        if not rec.is_worktree or not rec.worktree_slug:
+            return JSONResponse({"error": "Run does not have an isolated worktree"}, status_code=400)
+        body = await _json_body(request)
+        try:
+            res = await svc.worktrees.merge(
+                rec.workspace_path,
+                rec.worktree_slug,
+                branch=rec.branch or None,
+                target_branch=str(body.get("target_branch") or "") or None,
+            )
+        except (SecurityError, RuntimeError) as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return JSONResponse(res)
+
+    async def post_worktree_discard(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        rec = svc.runner.get_run(run_id)
+        if rec is None:
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+        if not rec.is_worktree or not rec.worktree_slug:
+            return JSONResponse({"error": "Run does not have an isolated worktree"}, status_code=400)
+        res = await svc.worktrees.discard(rec.workspace_path, rec.worktree_slug, branch=rec.branch or None)
+        return JSONResponse(res)
+
+    async def post_openship_review(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        rec = svc.runner.get_run(run_id)
+        if rec is None:
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+        return JSONResponse(await svc.diffs.openship_review(rec.cwd))
+
+    async def post_openship_draft_pr(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        rec = svc.runner.get_run(run_id)
+        if rec is None:
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+        body = await _json_body(request)
+        try:
+            res = await svc.diffs.openship_draft_pr(
+                rec.cwd,
+                title=str(body.get("title") or rec.title),
+                body=str(body.get("body") or ""),
+            )
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return JSONResponse(res)
+
+    async def list_checkpoints(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        rec = svc.runner.get_run(run_id)
+        if rec is None:
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+        return JSONResponse({"checkpoints": await svc.checkpoints.list_checkpoints(rec.cwd)})
+
+    async def restore_checkpoint(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        cp_id = request.path_params["cp_id"]
+        rec = svc.runner.get_run(run_id)
+        if rec is None:
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+        return JSONResponse(await svc.checkpoints.restore(rec.cwd, cp_id))
+
+    async def list_approvals(request: Request) -> JSONResponse:
+        status = request.query_params.get("status") or None
+        return JSONResponse({"approvals": svc.approvals.list(status=status)})
+
+    async def resolve_approval(request: Request) -> JSONResponse:
+        approval_id = request.path_params["approval_id"]
+        body = await _json_body(request)
+        rec = svc.approvals.get(approval_id)
+        if rec is None:
+            return JSONResponse({"error": "Approval not found"}, status_code=404)
+        ws = svc.workspaces.get(rec.workspace_id)
+        resolved = svc.approvals.resolve(
+            approval_id,
+            approved=bool(body.get("approved", False)),
+            scope=str(body.get("scope") or "once"),
+            feedback=str(body.get("feedback") or ""),
+            project_dir=ws.path if ws else None,
+        )
+        return JSONResponse(resolved.to_dict())
+
+    async def ws_run_events(ws: WebSocket) -> None:
+        run_id = ws.path_params["run_id"]
+        try:
+            after_seq = int(ws.query_params.get("after_seq", "0"))
+        except ValueError:
+            after_seq = 0
+        await ws.accept()
+        q = svc.events.subscribe_run(run_id)
+        try:
+            for ev in svc.events.history(run_id, after_seq=after_seq):
+                await ws.send_json(ev)
+            while True:
+                ev = await q.get()
+                await ws.send_json(ev)
+        except (WebSocketDisconnect, asyncio.CancelledError):
+            pass
+        finally:
+            svc.events.unsubscribe_run(run_id, q)
+
+    async def ws_global_events(ws: WebSocket) -> None:
+        await ws.accept()
+        q = svc.events.subscribe_global()
+        try:
+            while True:
+                ev = await q.get()
+                await ws.send_json(ev)
+        except (WebSocketDisconnect, asyncio.CancelledError):
+            pass
+        finally:
+            svc.events.unsubscribe_global(q)
+
+    async def ws_pty(ws: WebSocket) -> None:
+        ws_id = ws.path_params["workspace_id"]
+        rec = svc.workspaces.get(ws_id)
+        if rec is None:
+            await ws.close(code=4404, reason="Unknown workspace")
+            return
+        await svc.pty.attach(ws, cwd=Path(rec.path))
+
+    return [
+        Route("/health", health, methods=["GET"]),
+        Route("/engines", list_engines, methods=["GET"]),
+        Route("/workspaces", list_workspaces, methods=["GET"]),
+        Route("/workspaces", add_workspace, methods=["POST"]),
+        Route("/workspaces/{ws_id}", delete_workspace, methods=["DELETE"]),
+        Route("/workspaces/{ws_id}/files", list_workspace_files, methods=["GET"]),
+        Route("/runs", list_runs, methods=["GET"]),
+        Route("/runs", create_run, methods=["POST"]),
+        Route("/runs/{run_id}", get_run, methods=["GET"]),
+        Route("/runs/{run_id}/message", post_message, methods=["POST"]),
+        Route("/runs/{run_id}/steer", post_steer, methods=["POST"]),
+        Route("/runs/{run_id}/interrupt", post_interrupt, methods=["POST"]),
+        Route("/runs/{run_id}/diff", get_run_diff, methods=["GET"]),
+        Route("/runs/{run_id}/commit", post_commit, methods=["POST"]),
+        Route("/runs/{run_id}/worktree/merge", post_worktree_merge, methods=["POST"]),
+        Route("/runs/{run_id}/worktree/discard", post_worktree_discard, methods=["POST"]),
+        Route("/runs/{run_id}/openship/review", post_openship_review, methods=["POST"]),
+        Route("/runs/{run_id}/openship/draft-pr", post_openship_draft_pr, methods=["POST"]),
+        Route("/runs/{run_id}/checkpoints", list_checkpoints, methods=["GET"]),
+        Route("/runs/{run_id}/checkpoints/{cp_id}/restore", restore_checkpoint, methods=["POST"]),
+        Route("/approvals", list_approvals, methods=["GET"]),
+        Route("/approvals/{approval_id}/resolve", resolve_approval, methods=["POST"]),
+        WebSocketRoute("/ws/runs/{run_id}", ws_run_events),
+        WebSocketRoute("/ws/events", ws_global_events),
+        WebSocketRoute("/ws/pty/{workspace_id}", ws_pty),
+    ]

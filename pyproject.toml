@@ -1,0 +1,48 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "aiui-code"
+version = "0.1.0"
+description = "Multi-agent coding workspace Web UI plugin for PraisonAIUI (aiui)"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = [
+    "aiui>=0.3.197",
+    "starlette>=0.37",
+    "typer>=0.9",
+]
+
+[project.optional-dependencies]
+code = [
+    "praisonai-code>=0.2.0",
+]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "httpx>=0.27",
+    "ruff>=0.6",
+]
+
+[project.entry-points."praisonaiui.plugins"]
+code = "aiui_code.plugin:plugin"
+
+[project.scripts]
+aiui-code = "aiui_code.server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aiui_code"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "RUF"]
+ignore = ["B008", "E501"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

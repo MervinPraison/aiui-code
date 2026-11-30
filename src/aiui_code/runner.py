@@ -1,0 +1,502 @@
+"""Concurrent multi-engine coding runner (PraisonAI, Claude Code, Codex, Gemini, Grok)."""
+
+from __future__ import annotations
+
+import asyncio
+import shutil
+import uuid
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from typing import Any, Protocol
+
+from aiui_code.approvals import ApprovalInbox, WebApprovalBackend
+from aiui_code.checkpoints import CheckpointBridge
+from aiui_code.events import RunEventBus
+from aiui_code.git_diff import GitDiffService
+from aiui_code.workspaces import WorkspaceRegistry
+from aiui_code.worktrees import WorktreeService
+
+
+@dataclass
+class RunRecord:
+    id: str
+    workspace_id: str
+    workspace_name: str
+    workspace_path: str
+    cwd: str
+    engine: str
+    model: str
+    mode: str
+    branch: str
+    worktree_slug: str
+    is_worktree: bool
+    title: str
+    status: str
+    created_at: str
+    updated_at: str
+    additions: int = 0
+    deletions: int = 0
+    changed_files: int = 0
+    session_id: str = ""
+    error: str = ""
+    steering_queue: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        d = asdict(self)
+        d.pop("steering_queue", None)
+        return d
+
+
+class RunnerBackendProtocol(Protocol):
+    """Pluggable runner protocol so local or remote/Docker runners share one API."""
+
+    async def start_run(self, **kwargs: Any) -> RunRecord: ...
+    async def send_message(self, run_id: str, text: str, *, line_comments: list[dict[str, Any]] | None = None) -> RunRecord: ...
+    async def steer(self, run_id: str, instruction: str) -> dict[str, Any]: ...
+    async def interrupt(self, run_id: str) -> dict[str, Any]: ...
+    async def shutdown(self) -> None: ...
+
+
+def probe_engines() -> list[dict[str, Any]]:
+    """Return available coding engines without blocking or importing heavy LLM SDKs."""
+    engines: list[dict[str, Any]] = []
+    has_praisonai = False
+    try:
+        import importlib.util
+
+        has_praisonai = importlib.util.find_spec("praisonaiagents") is not None
+    except Exception:
+        has_praisonai = False
+
+    engines.append(
+        {
+            "id": "praisonai",
+            "label": "PraisonAI Agent (100+ LLMs / Ollama)",
+            "available": has_praisonai,
+            "kind": "native",
+        }
+    )
+
+    cli_probes = [
+        ("claude-code", "Claude Code CLI", "claude"),
+        ("codex-cli", "OpenAI Codex CLI", "codex"),
+        ("gemini-cli", "Gemini CLI", "gemini"),
+        ("grok-cli", "Grok CLI", "grok"),
+    ]
+    for engine_id, label, binary in cli_probes:
+        engines.append(
+            {
+                "id": engine_id,
+                "label": label,
+                "available": shutil.which(binary) is not None,
+                "kind": "cli",
+            }
+        )
+
+    return engines
+
+
+def format_line_comments_prompt(text: str, line_comments: list[dict[str, Any]] | None) -> str:
+    """Format inline diff review comments into a structured instruction for the agent."""
+    base = (text or "").strip()
+    if not line_comments:
+        return base
+    lines = ["Please address these inline diff review comments:"]
+    for c in line_comments:
+        fpath = str(c.get("path") or "").strip()
+        lineno = c.get("line")
+        side = str(c.get("side") or "new")
+        body = str(c.get("body") or "").strip()
+        if not body:
+            continue
+        loc = f"{fpath}:{lineno} ({side})" if fpath and lineno else (fpath or "general")
+        lines.append(f"- `{loc}`: {body}")
+    if base:
+        lines.append("")
+        lines.append(f"Additional instructions: {base}")
+    return "\n".join(lines)
+
+
+class LocalCodeRunner:
+    """Runs concurrent coding agents locally across workspaces and isolated git worktrees."""
+
+    def __init__(
+        self,
+        *,
+        workspaces: WorkspaceRegistry,
+        worktrees: WorktreeService,
+        diffs: GitDiffService,
+        checkpoints: CheckpointBridge,
+        events: RunEventBus,
+        approvals: ApprovalInbox,
+    ) -> None:
+        self.workspaces = workspaces
+        self.worktrees = worktrees
+        self.diffs = diffs
+        self.checkpoints = checkpoints
+        self.events = events
+        self.approvals = approvals
+        self._runs: dict[str, RunRecord] = {}
+        self._tasks: dict[str, asyncio.Task[Any]] = {}
+        self._cancel_flags: dict[str, asyncio.Event] = {}
+
+    def list_runs(self, *, workspace_id: str | None = None) -> list[dict[str, Any]]:
+        items = list(self._runs.values())
+        if workspace_id:
+            items = [r for r in items if r.workspace_id == workspace_id]
+        items.sort(key=lambda r: r.updated_at, reverse=True)
+        return [r.to_dict() for r in items]
+
+    def get_run(self, run_id: str) -> RunRecord | None:
+        return self._runs.get(run_id)
+
+    async def start_run(
+        self,
+        *,
+        workspace_id: str,
+        prompt: str,
+        engine: str = "praisonai",
+        model: str = "",
+        mode: str = "safe",
+        use_worktree: bool = True,
+        title: str = "",
+    ) -> RunRecord:
+        ws = self.workspaces.get(workspace_id)
+        if ws is None:
+            raise KeyError(f"Unknown workspace: {workspace_id!r}")
+        clean_prompt = (prompt or "").strip()
+        if not clean_prompt:
+            raise ValueError("Prompt must not be empty")
+        if mode not in {"safe", "plan", "auto"}:
+            raise ValueError(f"Unsupported mode: {mode!r}")
+
+        run_id = f"run_{uuid.uuid4().hex[:10]}"
+        wt_slug = f"run-{run_id[-8:]}"
+        cwd = ws.path
+        branch = ws.branch
+        is_worktree = False
+
+        if use_worktree and ws.is_git:
+            wt = await self.worktrees.create(ws.path, wt_slug)
+            cwd = wt.path
+            branch = wt.branch
+            is_worktree = wt.is_worktree
+
+        now = datetime.now(timezone.utc).isoformat()
+        rec = RunRecord(
+            id=run_id,
+            workspace_id=ws.id,
+            workspace_name=ws.name,
+            workspace_path=ws.path,
+            cwd=cwd,
+            engine=engine or "praisonai",
+            model=model.strip(),
+            mode=mode,
+            branch=branch,
+            worktree_slug=wt_slug if is_worktree else "",
+            is_worktree=is_worktree,
+            title=(title.strip() or clean_prompt.splitlines()[0][:64]),
+            status="running",
+            created_at=now,
+            updated_at=now,
+            session_id=f"sess_{run_id[-8:]}",
+        )
+        self._runs[run_id] = rec
+        self._cancel_flags[run_id] = asyncio.Event()
+
+        self.events.publish(run_id, "run.started", rec.to_dict())
+        self.events.publish(run_id, "message.user", {"text": clean_prompt})
+        self._launch_turn(rec, clean_prompt)
+        return rec
+
+    async def send_message(
+        self,
+        run_id: str,
+        text: str,
+        *,
+        line_comments: list[dict[str, Any]] | None = None,
+    ) -> RunRecord:
+        rec = self._runs.get(run_id)
+        if rec is None:
+            raise KeyError(f"Unknown run: {run_id!r}")
+        prompt = format_line_comments_prompt(text, line_comments)
+        if not prompt:
+            raise ValueError("Message text or inline comments required")
+
+        # If a turn is currently running, queue as live steering instead of colliding.
+        active = self._tasks.get(run_id)
+        if active is not None and not active.done():
+            await self.steer(run_id, prompt)
+            return rec
+
+        rec.status = "running"
+        rec.error = ""
+        rec.updated_at = datetime.now(timezone.utc).isoformat()
+        self._cancel_flags[run_id] = asyncio.Event()
+        self.events.publish(
+            run_id,
+            "message.user",
+            {"text": prompt, "line_comments": line_comments or []},
+        )
+        self._launch_turn(rec, prompt)
+        return rec
+
+    async def steer(self, run_id: str, instruction: str) -> dict[str, Any]:
+        rec = self._runs.get(run_id)
+        if rec is None:
+            raise KeyError(f"Unknown run: {run_id!r}")
+        msg = (instruction or "").strip()
+        if not msg:
+            raise ValueError("Steering instruction must not be empty")
+        rec.steering_queue.append(msg)
+        rec.updated_at = datetime.now(timezone.utc).isoformat()
+        self.events.publish(run_id, "run.steered", {"instruction": msg})
+        return {"steered": True, "run_id": run_id, "queued": len(rec.steering_queue)}
+
+    async def interrupt(self, run_id: str) -> dict[str, Any]:
+        rec = self._runs.get(run_id)
+        if rec is None:
+            raise KeyError(f"Unknown run: {run_id!r}")
+        flag = self._cancel_flags.get(run_id)
+        if flag:
+            flag.set()
+        self.approvals.cancel_for_run(run_id)
+        task = self._tasks.get(run_id)
+        if task is not None and not task.done():
+            task.cancel()
+        rec.status = "interrupted"
+        rec.updated_at = datetime.now(timezone.utc).isoformat()
+        self.events.publish(run_id, "run.interrupted", rec.to_dict())
+        return {"interrupted": True, "run_id": run_id}
+
+    def _launch_turn(self, rec: RunRecord, prompt: str) -> None:
+        task = asyncio.create_task(self._execute_turn(rec, prompt), name=f"aiui-code-{rec.id}")
+        self._tasks[rec.id] = task
+
+    async def _execute_turn(self, rec: RunRecord, prompt: str) -> None:
+        cancel = self._cancel_flags[rec.id]
+        agent_name = f"aiui-code-{rec.id}"
+        loop = asyncio.get_running_loop()
+
+        # Bind per-agent approval backend so concurrent runs never collide.
+        approval_backend = WebApprovalBackend(
+            self.approvals,
+            run_id=rec.id,
+            workspace_id=rec.workspace_id,
+            project_dir=rec.workspace_path,
+            loop=loop,
+        )
+        registry = None
+        try:
+            from praisonaiagents.approval import get_approval_registry
+
+            registry = get_approval_registry()
+            registry.set_backend(approval_backend, agent_name=agent_name)
+        except Exception:
+            registry = None
+
+        try:
+            cp = await self.checkpoints.save(rec.cwd, f"Before: {rec.title}")
+            if cp.get("checkpoint_id"):
+                self.events.publish(rec.id, "checkpoint.created", cp)
+
+            if rec.engine == "mock":
+                reply = await self._run_mock_engine(rec, prompt, cancel, approval_backend)
+            elif rec.engine in {"claude-code", "codex-cli", "gemini-cli", "grok-cli"}:
+                reply = await self._run_cli_backend(rec, prompt, cancel)
+            else:
+                reply = await self._run_praisonai_engine(rec, prompt, agent_name, cancel)
+
+            if cancel.is_set():
+                return
+
+            # Drain any mid-flight steering messages cleanly.
+            while rec.steering_queue and not cancel.is_set():
+                steer_msg = rec.steering_queue.pop(0)
+                self.events.publish(rec.id, "step.thinking", {"text": f"Applying steering: {steer_msg}"})
+                if rec.engine == "mock":
+                    reply += f"\n\n[Steered]: {steer_msg}"
+                    self.events.publish(rec.id, "message.delta", {"text": f"\n\n[Steered]: {steer_msg}"})
+                else:
+                    follow = await self._run_praisonai_engine(rec, steer_msg, agent_name, cancel)
+                    reply = follow
+
+            self.events.publish(rec.id, "message.completed", {"text": reply})
+            await self._refresh_diff(rec)
+            rec.status = "completed"
+            rec.updated_at = datetime.now(timezone.utc).isoformat()
+            self.events.publish(rec.id, "run.completed", rec.to_dict())
+        except asyncio.CancelledError:
+            rec.status = "interrupted"
+            rec.updated_at = datetime.now(timezone.utc).isoformat()
+            self.events.publish(rec.id, "run.interrupted", rec.to_dict())
+        except Exception as exc:
+            rec.status = "failed"
+            rec.error = str(exc)
+            rec.updated_at = datetime.now(timezone.utc).isoformat()
+            self.events.publish(rec.id, "run.failed", {"error": str(exc), "run": rec.to_dict()})
+        finally:
+            if registry is not None:
+                try:
+                    registry.set_backend(None, agent_name=agent_name)
+                except Exception:
+                    pass
+
+    async def _run_mock_engine(
+        self,
+        rec: RunRecord,
+        prompt: str,
+        cancel: asyncio.Event,
+        approval_backend: WebApprovalBackend,
+    ) -> str:
+        """Deterministic zero-LLM engine for tests and offline UI verification."""
+        self.events.publish(rec.id, "step.thinking", {"text": f"Analyzing workspace {rec.workspace_name}..."})
+        await asyncio.sleep(0.02)
+        if cancel.is_set():
+            return ""
+
+        if "[APPROVAL]" in prompt:
+            from types import SimpleNamespace
+
+            req = SimpleNamespace(
+                tool_name="execute_command",
+                arguments={"command": "pytest -q"},
+                risk_level="high",
+                context={"diff_preview": "--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-old\n+new\n"},
+            )
+
+            self.events.publish(rec.id, "tool.call", {"tool": "execute_command", "arguments": req.arguments})
+            decision = await approval_backend.request_approval(req)
+            approved = getattr(decision, "approved", False) if not isinstance(decision, dict) else bool(decision.get("approved"))
+            self.events.publish(
+                rec.id,
+                "tool.result",
+                {"tool": "execute_command", "approved": approved, "output": "ok" if approved else "denied"},
+            )
+            if not approved:
+                msg = "Action denied by user in Inbox."
+                self.events.publish(rec.id, "message.delta", {"text": msg})
+                return msg
+
+        if "[WRITE:" in prompt:
+            # e.g. [WRITE:hello.txt=updated content] — strictly contained inside rec.cwd!
+            marker = prompt.split("[WRITE:", 1)[1].split("]", 1)[0]
+            if "=" in marker:
+                rel, body = marker.split("=", 1)
+                from aiui_code.security import resolve_within_root
+
+                target = resolve_within_root(rec.cwd, rel.strip())
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(body + "\n", encoding="utf-8")
+                self.events.publish(rec.id, "tool.call", {"tool": "write_file", "arguments": {"path": rel.strip()}})
+                self.events.publish(rec.id, "tool.result", {"tool": "write_file", "output": f"Wrote {rel.strip()}"})
+
+        text = f"Completed `{rec.mode}` run in `{rec.workspace_name}` for: {prompt}"
+        self.events.publish(rec.id, "message.delta", {"text": text})
+        return text
+
+    async def _run_cli_backend(self, rec: RunRecord, prompt: str, cancel: asyncio.Event) -> str:
+        """Stream live CliBackendDelta chunks from praisonai_code.cli_backends."""
+        from praisonai_code.cli_backends import registry as cbr
+
+        backend = cbr.resolve_cli_backend(rec.engine)
+        if backend is None:
+            raise RuntimeError(f"CLI backend {rec.engine!r} is not registered")
+
+        chunks: list[str] = []
+        kwargs: dict[str, Any] = {"working_directory": rec.cwd}
+        if rec.model:
+            kwargs["model"] = rec.model
+
+        async for delta in backend.stream(prompt, **kwargs):
+            if cancel.is_set():
+                break
+            kind = str(getattr(delta, "kind", "text") or "text")
+            content = str(getattr(delta, "content", "") or "")
+            if not content:
+                continue
+            if kind in {"tool_call", "tool"}:
+                self.events.publish(rec.id, "tool.call", {"tool": str(getattr(delta, "tool_name", "tool")), "output": content})
+            elif kind == "thinking":
+                self.events.publish(rec.id, "step.thinking", {"text": content})
+            else:
+                chunks.append(content)
+                self.events.publish(rec.id, "message.delta", {"text": content})
+        return "".join(chunks)
+
+    async def _run_praisonai_engine(
+        self,
+        rec: RunRecord,
+        prompt: str,
+        agent_name: str,
+        cancel: asyncio.Event,
+    ) -> str:
+        """Run a PraisonAI Agent lazily inside the workspace/worktree."""
+        self.events.publish(rec.id, "step.thinking", {"text": f"Running PraisonAI coding agent in {rec.cwd}..."})
+
+        def _invoke() -> str:
+            from praisonaiagents import Agent
+
+            instructions = (
+                f"You are PraisonAI Code operating inside workspace directory: {rec.cwd}. "
+                f"Mode: {rec.mode}. Keep edits minimal, safe, and tested."
+            )
+            kwargs: dict[str, Any] = {
+                "name": agent_name,
+                "role": "Software Engineer",
+                "goal": "Implement and verify requested code changes accurately",
+                "instructions": instructions,
+                "verbose": False,
+            }
+            if rec.model:
+                kwargs["llm"] = rec.model
+            agent = Agent(**kwargs)
+            result = agent.start(prompt)
+            return str(result or "")
+
+        out = await asyncio.to_thread(_invoke)
+        if not cancel.is_set() and out:
+            self.events.publish(rec.id, "message.delta", {"text": out})
+        return out
+
+    async def _refresh_diff(self, rec: RunRecord) -> None:
+        try:
+            summary = await self.diffs.diff_summary(rec.cwd)
+            rec.additions = int(summary.get("additions", 0))
+            rec.deletions = int(summary.get("deletions", 0))
+            rec.changed_files = len(summary.get("files", []))
+            self.events.publish(
+                rec.id,
+                "diff.updated",
+                {
+                    "additions": rec.additions,
+                    "deletions": rec.deletions,
+                    "changed_files": rec.changed_files,
+                    "branch": summary.get("branch", rec.branch),
+                },
+            )
+        except Exception:
+            pass
+
+    async def shutdown(self) -> None:
+        """Cancel active runs and pending approvals cleanly during ASGI lifespan shutdown."""
+        for run_id in list(self._tasks):
+            flag = self._cancel_flags.get(run_id)
+            if flag:
+                flag.set()
+            self.approvals.cancel_for_run(run_id)
+            task = self._tasks.get(run_id)
+            if task and not task.done():
+                task.cancel()
+        if self._tasks:
+            await asyncio.gather(*self._tasks.values(), return_exceptions=True)
+        self._tasks.clear()
+
+
+__all__ = [
+    "LocalCodeRunner",
+    "RunRecord",
+    "RunnerBackendProtocol",
+    "format_line_comments_prompt",
+    "probe_engines",
+]
