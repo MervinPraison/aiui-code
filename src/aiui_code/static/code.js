@@ -1,155 +1,155 @@
-import { openWebSocket as V, fetchJson as I, notify as P, Markdown as Z, useLiveData as H, notifications as le, registerPage as re, registerCommand as ne } from "@aiui/sdk";
-import { jsxs as a, jsx as e, Fragment as ie } from "react/jsx-runtime";
-import { useState as u, useEffect as K, useMemo as X, useRef as se, useCallback as oe } from "react";
-const D = "/api/plugins/code", x = {
-  health: (t) => I(`${D}/health`, { signal: t }),
-  engines: (t) => I(`${D}/engines`, { signal: t }),
-  workspaces: (t) => I(`${D}/workspaces`, { signal: t }),
-  addWorkspace: (t, s) => I(`${D}/workspaces`, {
+import { openWebSocket as V, fetchJson as I, notify as R, Markdown as te, useLiveData as G, notifications as le, registerPage as re, registerCommand as se } from "@aiui/sdk";
+import { jsxs as a, jsx as e, Fragment as X } from "react/jsx-runtime";
+import { useState as u, useEffect as B, useMemo as Z, useRef as ee, useCallback as oe } from "react";
+const P = "/api/plugins/code", x = {
+  health: (t) => I(`${P}/health`, { signal: t }),
+  engines: (t) => I(`${P}/engines`, { signal: t }),
+  workspaces: (t) => I(`${P}/workspaces`, { signal: t }),
+  addWorkspace: (t, c) => I(`${P}/workspaces`, {
     method: "POST",
-    body: { path: t, name: s }
+    body: { path: t, name: c }
   }),
-  removeWorkspace: (t) => I(`${D}/workspaces/${encodeURIComponent(t)}`, { method: "DELETE" }),
-  workspaceFiles: (t, s = ".", r) => I(
-    `${D}/workspaces/${encodeURIComponent(t)}/files?dir=${encodeURIComponent(s)}`,
+  removeWorkspace: (t) => I(`${P}/workspaces/${encodeURIComponent(t)}`, { method: "DELETE" }),
+  workspaceFiles: (t, c = ".", r) => I(
+    `${P}/workspaces/${encodeURIComponent(t)}/files?dir=${encodeURIComponent(c)}`,
     { signal: r }
   ),
-  runs: (t, s) => {
+  runs: (t, c) => {
     const r = t ? `?workspace_id=${encodeURIComponent(t)}` : "";
-    return I(`${D}/runs${r}`, { signal: s });
+    return I(`${P}/runs${r}`, { signal: c });
   },
-  getRun: (t, s) => I(`${D}/runs/${encodeURIComponent(t)}`, { signal: s }),
-  createRun: (t) => I(`${D}/runs`, { method: "POST", body: t }),
-  sendMessage: (t, s, r = [], b) => I(`${D}/runs/${encodeURIComponent(t)}/message`, {
+  getRun: (t, c) => I(`${P}/runs/${encodeURIComponent(t)}`, { signal: c }),
+  createRun: (t) => I(`${P}/runs`, { method: "POST", body: t }),
+  sendMessage: (t, c, r = [], m) => I(`${P}/runs/${encodeURIComponent(t)}/message`, {
     method: "POST",
-    body: b ? { text: s, line_comments: r, mode: b } : { text: s, line_comments: r }
+    body: m ? { text: c, line_comments: r, mode: m } : { text: c, line_comments: r }
   }),
-  steer: (t, s) => I(`${D}/runs/${encodeURIComponent(t)}/steer`, {
+  steer: (t, c) => I(`${P}/runs/${encodeURIComponent(t)}/steer`, {
     method: "POST",
-    body: { instruction: s }
+    body: { instruction: c }
   }),
-  interrupt: (t) => I(`${D}/runs/${encodeURIComponent(t)}/interrupt`, {
+  interrupt: (t) => I(`${P}/runs/${encodeURIComponent(t)}/interrupt`, {
     method: "POST"
   }),
-  diff: (t, s) => I(`${D}/runs/${encodeURIComponent(t)}/diff`, { signal: s }),
-  commit: (t, s) => I(`${D}/runs/${encodeURIComponent(t)}/commit`, {
+  diff: (t, c) => I(`${P}/runs/${encodeURIComponent(t)}/diff`, { signal: c }),
+  commit: (t, c) => I(`${P}/runs/${encodeURIComponent(t)}/commit`, {
     method: "POST",
-    body: { message: s }
+    body: { message: c }
   }),
   mergeWorktree: (t) => I(
-    `${D}/runs/${encodeURIComponent(t)}/worktree/merge`,
+    `${P}/runs/${encodeURIComponent(t)}/worktree/merge`,
     { method: "POST", body: {} }
   ),
   discardWorktree: (t) => I(
-    `${D}/runs/${encodeURIComponent(t)}/worktree/discard`,
+    `${P}/runs/${encodeURIComponent(t)}/worktree/discard`,
     { method: "POST", body: {} }
   ),
-  openshipReview: (t) => I(`${D}/runs/${encodeURIComponent(t)}/openship/review`, {
+  openshipReview: (t) => I(`${P}/runs/${encodeURIComponent(t)}/openship/review`, {
     method: "POST",
     body: {}
   }),
-  openshipDraftPr: (t, s, r = "") => I(`${D}/runs/${encodeURIComponent(t)}/openship/draft-pr`, {
+  openshipDraftPr: (t, c, r = "") => I(`${P}/runs/${encodeURIComponent(t)}/openship/draft-pr`, {
     method: "POST",
-    body: { title: s, body: r }
+    body: { title: c, body: r }
   }),
-  checkpoints: (t, s) => I(`${D}/runs/${encodeURIComponent(t)}/checkpoints`, { signal: s }),
-  restoreCheckpoint: (t, s) => I(
-    `${D}/runs/${encodeURIComponent(t)}/checkpoints/${encodeURIComponent(s)}/restore`,
+  checkpoints: (t, c) => I(`${P}/runs/${encodeURIComponent(t)}/checkpoints`, { signal: c }),
+  restoreCheckpoint: (t, c) => I(
+    `${P}/runs/${encodeURIComponent(t)}/checkpoints/${encodeURIComponent(c)}/restore`,
     { method: "POST", body: {} }
   ),
-  approvals: (t, s) => {
+  approvals: (t, c) => {
     const r = t ? `?status=${encodeURIComponent(t)}` : "";
-    return I(`${D}/approvals${r}`, { signal: s });
+    return I(`${P}/approvals${r}`, { signal: c });
   },
-  resolveApproval: (t, s, r = "once", b = "") => I(`${D}/approvals/${encodeURIComponent(t)}/resolve`, {
+  resolveApproval: (t, c, r = "once", m = "") => I(`${P}/approvals/${encodeURIComponent(t)}/resolve`, {
     method: "POST",
-    body: { approved: s, scope: r, feedback: b }
+    body: { approved: c, scope: r, feedback: m }
   }),
-  openRunSocket: (t, s = 0) => V(`${D}/ws/runs/${encodeURIComponent(t)}?after_seq=${s}`),
-  openGlobalSocket: () => V(`${D}/ws/events`),
-  openPtySocket: (t) => V(`${D}/ws/pty/${encodeURIComponent(t)}`)
+  openRunSocket: (t, c = 0) => V(`${P}/ws/runs/${encodeURIComponent(t)}?after_seq=${c}`),
+  openGlobalSocket: () => V(`${P}/ws/events`),
+  openPtySocket: (t) => V(`${P}/ws/pty/${encodeURIComponent(t)}`)
 };
-function de({ approvals: t, runs: s, onRefresh: r, onSelectRun: b }) {
-  const [y, o] = u({}), [w, v] = u(""), C = t.filter((c) => c.status === "pending"), g = s.filter((c) => c.mode === "plan" && c.status === "completed"), p = s.filter((c) => c.status === "failed"), S = C.length + g.length + p.length, h = async (c, i, f = "once") => {
-    v(c);
+function de({ approvals: t, runs: c, onRefresh: r, onSelectRun: m }) {
+  const [y, o] = u({}), [w, f] = u(""), k = t.filter((i) => i.status === "pending"), v = c.filter((i) => i.mode === "plan" && i.status === "completed"), d = c.filter((i) => i.status === "failed"), $ = k.length + v.length + d.length, g = async (i, s, b = "once") => {
+    f(i);
     try {
-      await x.resolveApproval(c, i, f, y[c] || ""), P(i ? "Action approved" : "Action denied", {
-        description: f === "always" ? "Saved narrow allow rule outside repo" : void 0
+      await x.resolveApproval(i, s, b, y[i] || ""), R(s ? "Action approved" : "Action denied", {
+        description: b === "always" ? "Saved narrow allow rule outside repo" : void 0
       }), r();
     } catch (N) {
-      P("Approval update failed", { description: String(N), type: "error" });
+      R("Approval update failed", { description: String(N), type: "error" });
     } finally {
-      v("");
+      f("");
     }
-  }, R = async (c) => {
-    v(c);
+  }, D = async (i) => {
+    f(i);
     try {
-      await x.sendMessage(c, "Plan approved — implement the approved plan now.", [], "safe"), P("Plan approved", { description: "Switched run to safe execution mode" }), r(), b(c);
-    } catch (i) {
-      P("Failed to start plan execution", { description: String(i), type: "error" });
+      await x.sendMessage(i, "Plan approved — implement the approved plan now.", [], "safe"), R("Plan approved", { description: "Switched run to safe execution mode" }), r(), m(i);
+    } catch (s) {
+      R("Failed to start plan execution", { description: String(s), type: "error" });
     } finally {
-      v("");
+      f("");
     }
   };
   return /* @__PURE__ */ a("div", { className: "ac-inbox", "data-testid": "agent-inbox", children: [
     /* @__PURE__ */ a("div", { className: "ac-diff-toolbar", children: [
       /* @__PURE__ */ a("strong", { children: [
         "Agent Inbox (",
-        S,
+        $,
         " active)"
       ] }),
       /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: r, children: "Refresh" })
     ] }),
-    t.length === 0 && g.length === 0 && p.length === 0 ? /* @__PURE__ */ e("div", { className: "ac-empty", children: "All caught up — no pending approvals, plans, or roadblocks." }) : /* @__PURE__ */ a("ul", { className: "ac-approval-list", children: [
-      g.map((c) => /* @__PURE__ */ e("li", { className: "ac-approval-card is-pending", children: /* @__PURE__ */ a("div", { className: "ac-approval-head", children: [
+    t.length === 0 && v.length === 0 && d.length === 0 ? /* @__PURE__ */ e("div", { className: "ac-empty", children: "All caught up — no pending approvals, plans, or roadblocks." }) : /* @__PURE__ */ a("ul", { className: "ac-approval-list", children: [
+      v.map((i) => /* @__PURE__ */ e("li", { className: "ac-approval-card is-pending", children: /* @__PURE__ */ a("div", { className: "ac-approval-head", children: [
         /* @__PURE__ */ a("strong", { children: [
           "Plan ready: ",
-          c.title
+          i.title
         ] }),
         /* @__PURE__ */ e("span", { className: "ac-chip", children: "plan" }),
-        /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: () => b(c.id), children: "Review plan" }),
+        /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: () => m(i.id), children: "Review plan" }),
         /* @__PURE__ */ e(
           "button",
           {
             type: "button",
             className: "ac-btn ac-btn-primary ac-btn-xs",
-            disabled: w === c.id,
+            disabled: w === i.id,
             onClick: () => {
-              R(c.id);
+              D(i.id);
             },
             children: "Approve Plan & Execute"
           }
         )
-      ] }) }, `plan-${c.id}`)),
-      p.map((c) => /* @__PURE__ */ a("li", { className: "ac-approval-card is-failed", children: [
+      ] }) }, `plan-${i.id}`)),
+      d.map((i) => /* @__PURE__ */ a("li", { className: "ac-approval-card is-failed", children: [
         /* @__PURE__ */ a("div", { className: "ac-approval-head", children: [
           /* @__PURE__ */ a("strong", { children: [
             "Run failed: ",
-            c.title
+            i.title
           ] }),
-          /* @__PURE__ */ e("span", { className: "ac-chip", children: c.engine }),
-          /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: () => b(c.id), children: "Inspect run" })
+          /* @__PURE__ */ e("span", { className: "ac-chip", children: i.engine }),
+          /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: () => m(i.id), children: "Inspect run" })
         ] }),
-        c.error && /* @__PURE__ */ e("p", { className: "ac-error", children: c.error })
-      ] }, `failed-${c.id}`)),
-      t.map((c) => /* @__PURE__ */ a("li", { className: `ac-approval-card is-${c.status}`, children: [
+        i.error && /* @__PURE__ */ e("p", { className: "ac-error", children: i.error })
+      ] }, `failed-${i.id}`)),
+      t.map((i) => /* @__PURE__ */ a("li", { className: `ac-approval-card is-${i.status}`, children: [
         /* @__PURE__ */ a("div", { className: "ac-approval-head", children: [
-          /* @__PURE__ */ e("strong", { children: c.tool_name }),
-          /* @__PURE__ */ e("span", { className: "ac-chip", children: c.risk_level }),
-          /* @__PURE__ */ e("span", { className: "ac-chip", children: c.status }),
-          /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: () => b(c.run_id), children: "Open run" })
+          /* @__PURE__ */ e("strong", { children: i.tool_name }),
+          /* @__PURE__ */ e("span", { className: "ac-chip", children: i.risk_level }),
+          /* @__PURE__ */ e("span", { className: "ac-chip", children: i.status }),
+          /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: () => m(i.run_id), children: "Open run" })
         ] }),
-        /* @__PURE__ */ e("pre", { className: "ac-pre", children: JSON.stringify(c.arguments, null, 2) }),
-        c.diff_preview && /* @__PURE__ */ e("pre", { className: "ac-pre", children: c.diff_preview }),
-        c.status === "pending" && /* @__PURE__ */ a("div", { className: "ac-approval-actions", children: [
+        /* @__PURE__ */ e("pre", { className: "ac-pre", children: JSON.stringify(i.arguments, null, 2) }),
+        i.diff_preview && /* @__PURE__ */ e("pre", { className: "ac-pre", children: i.diff_preview }),
+        i.status === "pending" && /* @__PURE__ */ a("div", { className: "ac-approval-actions", children: [
           /* @__PURE__ */ e(
             "input",
             {
               type: "text",
               className: "ac-input",
               placeholder: "Optional steering note on deny…",
-              value: y[c.id] || "",
-              onChange: (i) => o((f) => ({ ...f, [c.id]: i.target.value }))
+              value: y[i.id] || "",
+              onChange: (s) => o((b) => ({ ...b, [i.id]: s.target.value }))
             }
           ),
           /* @__PURE__ */ a("div", { className: "ac-btn-row", children: [
@@ -158,21 +158,21 @@ function de({ approvals: t, runs: s, onRefresh: r, onSelectRun: b }) {
               {
                 type: "button",
                 className: "ac-btn ac-btn-primary ac-btn-xs",
-                disabled: w === c.id,
+                disabled: w === i.id,
                 onClick: () => {
-                  h(c.id, !0, "once");
+                  g(i.id, !0, "once");
                 },
                 children: "Approve Once"
               }
             ),
-            c.risk_level !== "critical" && /* @__PURE__ */ e(
+            i.risk_level !== "critical" && /* @__PURE__ */ e(
               "button",
               {
                 type: "button",
                 className: "ac-btn ac-btn-xs",
-                disabled: w === c.id,
+                disabled: w === i.id,
                 onClick: () => {
-                  h(c.id, !0, "always");
+                  g(i.id, !0, "always");
                 },
                 children: "Allow Always"
               }
@@ -182,79 +182,79 @@ function de({ approvals: t, runs: s, onRefresh: r, onSelectRun: b }) {
               {
                 type: "button",
                 className: "ac-btn ac-btn-danger ac-btn-xs",
-                disabled: w === c.id,
+                disabled: w === i.id,
                 onClick: () => {
-                  h(c.id, !1, "once");
+                  g(i.id, !1, "once");
                 },
                 children: "Deny"
               }
             )
           ] })
         ] })
-      ] }, c.id))
+      ] }, i.id))
     ] })
   ] });
 }
 function pe({
   workspaces: t,
-  engines: s,
+  engines: c,
   defaultWorkspaceId: r,
-  onClose: b,
+  onClose: m,
   onCreate: y
 }) {
-  const [o, w] = u(r || t[0]?.id || ""), [v, C] = u(s.find((d) => d.available)?.id || "praisonai"), [g, p] = u(""), [S, h] = u("safe"), [R, c] = u(!0), [i, f] = u(""), [N, k] = u([]), [A, $] = u(""), [_, L] = u(!1), [m, T] = u("");
-  K(() => {
+  const [o, w] = u(r || t[0]?.id || ""), [f, k] = u(c.find((p) => p.available)?.id || "praisonai"), [v, d] = u(""), [$, g] = u("safe"), [D, i] = u(!0), [s, b] = u(""), [N, C] = u([]), [A, S] = u(""), [_, L] = u(!1), [h, W] = u("");
+  B(() => {
     if (!o) {
-      k([]);
+      C([]);
       return;
     }
-    const d = new AbortController();
-    return x.workspaceFiles(o, ".", d.signal).then((l) => k(l.files.slice(0, 60))).catch(() => k([])), () => d.abort();
+    const p = new AbortController();
+    return x.workspaceFiles(o, ".", p.signal).then((l) => C(l.files.slice(0, 60))).catch(() => C([])), () => p.abort();
   }, [o]);
-  const J = A.trim() ? N.filter((d) => d.path.toLowerCase().includes(A.trim().toLowerCase())).slice(0, 8) : N.slice(0, 8), q = (d) => {
-    const l = `@${d}`;
-    f((O) => O.includes(l) ? O : O ? `${O}
+  const J = A.trim() ? N.filter((p) => p.path.toLowerCase().includes(A.trim().toLowerCase())).slice(0, 8) : N.slice(0, 8), q = (p) => {
+    const l = `@${p}`;
+    b((O) => O.includes(l) ? O : O ? `${O}
 ${l} ` : `${l} `);
-  }, j = async (d) => {
-    if (d.preventDefault(), !(!o || !i.trim())) {
-      L(!0), T("");
+  }, j = async (p) => {
+    if (p.preventDefault(), !(!o || !s.trim())) {
+      L(!0), W("");
       try {
-        await y({ workspace_id: o, prompt: i.trim(), engine: v, model: g.trim(), mode: S, worktree: R }), b();
+        await y({ workspace_id: o, prompt: s.trim(), engine: f, model: v.trim(), mode: $, worktree: D }), m();
       } catch (l) {
-        T(l instanceof Error ? l.message : String(l));
+        W(l instanceof Error ? l.message : String(l));
       } finally {
         L(!1);
       }
     }
   };
-  return /* @__PURE__ */ e("div", { className: "ac-modal-backdrop", role: "dialog", "aria-modal": "true", "aria-label": "Start new coding agent run", children: /* @__PURE__ */ a("form", { className: "ac-modal", onSubmit: (d) => {
-    j(d);
+  return /* @__PURE__ */ e("div", { className: "ac-modal-backdrop", role: "dialog", "aria-modal": "true", "aria-label": "Start new coding agent run", children: /* @__PURE__ */ a("form", { className: "ac-modal", onSubmit: (p) => {
+    j(p);
   }, children: [
     /* @__PURE__ */ a("div", { className: "ac-modal-head", children: [
       /* @__PURE__ */ e("h2", { children: "New Agent Run" }),
-      /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", "aria-label": "Close", onClick: b, children: "Close" })
+      /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", "aria-label": "Close", onClick: m, children: "Close" })
     ] }),
     /* @__PURE__ */ a("label", { className: "ac-field", children: [
       /* @__PURE__ */ e("span", { children: "Workspace" }),
-      /* @__PURE__ */ e("select", { className: "ac-input", value: o, onChange: (d) => w(d.target.value), children: t.map((d) => /* @__PURE__ */ a("option", { value: d.id, children: [
-        d.name,
+      /* @__PURE__ */ e("select", { className: "ac-input", value: o, onChange: (p) => w(p.target.value), children: t.map((p) => /* @__PURE__ */ a("option", { value: p.id, children: [
+        p.name,
         " (",
-        d.path,
+        p.path,
         ")"
-      ] }, d.id)) })
+      ] }, p.id)) })
     ] }),
     /* @__PURE__ */ a("div", { className: "ac-grid-2", children: [
       /* @__PURE__ */ a("label", { className: "ac-field", children: [
         /* @__PURE__ */ e("span", { children: "Engine" }),
-        /* @__PURE__ */ e("select", { className: "ac-input", value: v, onChange: (d) => C(d.target.value), children: s.map((d) => /* @__PURE__ */ a("option", { value: d.id, children: [
-          d.label,
+        /* @__PURE__ */ e("select", { className: "ac-input", value: f, onChange: (p) => k(p.target.value), children: c.map((p) => /* @__PURE__ */ a("option", { value: p.id, children: [
+          p.label,
           " ",
-          d.available ? "" : "(not installed)"
-        ] }, d.id)) })
+          p.available ? "" : "(not installed)"
+        ] }, p.id)) })
       ] }),
       /* @__PURE__ */ a("label", { className: "ac-field", children: [
         /* @__PURE__ */ e("span", { children: "Mode" }),
-        /* @__PURE__ */ a("select", { className: "ac-input", value: S, onChange: (d) => h(d.target.value), children: [
+        /* @__PURE__ */ a("select", { className: "ac-input", value: $, onChange: (p) => g(p.target.value), children: [
           /* @__PURE__ */ e("option", { value: "safe", children: "Safe (ask approval)" }),
           /* @__PURE__ */ e("option", { value: "plan", children: "Plan first" }),
           /* @__PURE__ */ e("option", { value: "auto", children: "Auto" })
@@ -269,13 +269,13 @@ ${l} ` : `${l} `);
           type: "text",
           className: "ac-input",
           placeholder: "e.g. gpt-4o, claude-sonnet-4-20250514, ollama/qwen2.5-coder",
-          value: g,
-          onChange: (d) => p(d.target.value)
+          value: v,
+          onChange: (p) => d(p.target.value)
         }
       )
     ] }),
     /* @__PURE__ */ a("label", { className: "ac-checkbox", children: [
-      /* @__PURE__ */ e("input", { type: "checkbox", checked: R, onChange: (d) => c(d.target.checked) }),
+      /* @__PURE__ */ e("input", { type: "checkbox", checked: D, onChange: (p) => i(p.target.checked) }),
       /* @__PURE__ */ e("span", { children: "Isolate run in a dedicated git worktree" })
     ] }),
     N.length > 0 && /* @__PURE__ */ a("div", { className: "ac-field", children: [
@@ -287,22 +287,22 @@ ${l} ` : `${l} `);
           className: "ac-input",
           placeholder: "Filter workspace files to @mention…",
           value: A,
-          onChange: (d) => $(d.target.value)
+          onChange: (p) => S(p.target.value)
         }
       ),
-      /* @__PURE__ */ e("div", { className: "ac-file-pills", "aria-label": "Workspace files", children: J.map((d) => /* @__PURE__ */ a(
+      /* @__PURE__ */ e("div", { className: "ac-file-pills", "aria-label": "Workspace files", children: J.map((p) => /* @__PURE__ */ a(
         "button",
         {
           type: "button",
           className: "ac-btn ac-btn-xs",
-          onClick: () => q(d.path),
+          onClick: () => q(p.path),
           children: [
             "@",
-            d.path,
-            d.is_dir ? "/" : ""
+            p.path,
+            p.is_dir ? "/" : ""
           ]
         },
-        d.path
+        p.path
       )) })
     ] }),
     /* @__PURE__ */ a("label", { className: "ac-field", children: [
@@ -315,69 +315,69 @@ ${l} ` : `${l} `);
           required: !0,
           autoFocus: !0,
           placeholder: "Describe the change, bug fix, or refactor...",
-          value: i,
-          onChange: (d) => f(d.target.value)
+          value: s,
+          onChange: (p) => b(p.target.value)
         }
       )
     ] }),
-    m && /* @__PURE__ */ e("p", { className: "ac-error", role: "alert", children: m }),
+    h && /* @__PURE__ */ e("p", { className: "ac-error", role: "alert", children: h }),
     /* @__PURE__ */ a("div", { className: "ac-modal-foot", children: [
-      /* @__PURE__ */ e("button", { type: "button", className: "ac-btn", onClick: b, children: "Cancel" }),
-      /* @__PURE__ */ e("button", { type: "submit", className: "ac-btn ac-btn-primary", disabled: _ || !i.trim(), children: _ ? "Starting…" : "Start Run" })
+      /* @__PURE__ */ e("button", { type: "button", className: "ac-btn", onClick: m, children: "Cancel" }),
+      /* @__PURE__ */ e("button", { type: "submit", className: "ac-btn ac-btn-primary", disabled: _ || !s.trim(), children: _ ? "Starting…" : "Start Run" })
     ] })
   ] }) });
 }
-function ee({ run: t, events: s, checkpoints: r, onRefresh: b, onOpenDiff: y }) {
-  const [o, w] = u(""), [v, C] = u(!1), g = X(() => {
-    let i = -1;
-    for (let N = s.length - 1; N >= 0; N--)
-      if (s[N].type === "message.completed") {
-        i = N;
+function ae({ run: t, events: c, checkpoints: r, onRefresh: m, onOpenDiff: y }) {
+  const [o, w] = u(""), [f, k] = u(!1), v = Z(() => {
+    let s = -1;
+    for (let N = c.length - 1; N >= 0; N--)
+      if (c[N].type === "message.completed") {
+        s = N;
         break;
       }
-    const f = [];
-    for (let N = i + 1; N < s.length; N++)
-      s[N].type === "message.delta" && f.push(String(s[N].payload.text || ""));
-    return f.join("");
-  }, [s]), p = async (i) => {
-    if (i.preventDefault(), !!o.trim()) {
-      C(!0);
+    const b = [];
+    for (let N = s + 1; N < c.length; N++)
+      c[N].type === "message.delta" && b.push(String(c[N].payload.text || ""));
+    return b.join("");
+  }, [c]), d = async (s) => {
+    if (s.preventDefault(), !!o.trim()) {
+      k(!0);
       try {
-        t.status === "running" ? (await x.steer(t.id, o.trim()), P("Steering queued", { description: t.title })) : await x.sendMessage(t.id, o.trim()), w(""), b();
-      } catch (f) {
-        P("Failed to send", { description: String(f), type: "error" });
+        t.status === "running" ? (await x.steer(t.id, o.trim()), R("Steering queued", { description: t.title })) : await x.sendMessage(t.id, o.trim()), w(""), m();
+      } catch (b) {
+        R("Failed to send", { description: String(b), type: "error" });
       } finally {
-        C(!1);
+        k(!1);
       }
     }
-  }, S = async () => {
-    C(!0);
+  }, $ = async () => {
+    k(!0);
     try {
-      await x.sendMessage(t.id, "Plan approved — implement the approved plan now.", [], "safe"), P("Plan approved", { description: "Switched run to safe execution mode" }), b();
-    } catch (i) {
-      P("Execution failed to start", { description: String(i), type: "error" });
+      await x.sendMessage(t.id, "Plan approved — implement the approved plan now.", [], "safe"), R("Plan approved", { description: "Switched run to safe execution mode" }), m();
+    } catch (s) {
+      R("Execution failed to start", { description: String(s), type: "error" });
     } finally {
-      C(!1);
+      k(!1);
     }
-  }, h = async () => {
-    const i = `cd ${JSON.stringify(t.cwd)} && praisonai code --session ${t.session_id}`;
+  }, g = async () => {
+    const s = `cd ${JSON.stringify(t.cwd)} && praisonai code --session ${t.session_id}`;
     try {
-      await navigator.clipboard.writeText(i), P("CLI attach command copied", { description: i });
+      await navigator.clipboard.writeText(s), R("CLI attach command copied", { description: s });
     } catch {
-      P("CLI attach command", { description: i });
+      R("CLI attach command", { description: s });
     }
-  }, R = async () => {
+  }, D = async () => {
     try {
-      await x.interrupt(t.id), b();
-    } catch (i) {
-      P("Interrupt failed", { description: String(i), type: "error" });
+      await x.interrupt(t.id), m();
+    } catch (s) {
+      R("Interrupt failed", { description: String(s), type: "error" });
     }
-  }, c = async (i) => {
-    if (window.confirm(`Restore files to checkpoint ${i}?`))
+  }, i = async (s) => {
+    if (window.confirm(`Restore files to checkpoint ${s}?`))
       try {
-        await x.restoreCheckpoint(t.id, i), P("Checkpoint restored", { description: i }), b();
-      } catch (f) {
-        P("Restore failed", { description: String(f), type: "error" });
+        await x.restoreCheckpoint(t.id, s), R("Checkpoint restored", { description: s }), m();
+      } catch (b) {
+        R("Restore failed", { description: String(b), type: "error" });
       }
   };
   return /* @__PURE__ */ a("div", { className: "ac-thread", "data-testid": `run-thread-${t.id}`, children: [
@@ -398,7 +398,7 @@ function ee({ run: t, events: s, checkpoints: r, onRefresh: b, onOpenDiff: y }) 
             className: "ac-btn ac-btn-xs",
             title: "Copy terminal attach command for this run",
             onClick: () => {
-              h();
+              g();
             },
             children: "Copy CLI"
           }
@@ -409,59 +409,59 @@ function ee({ run: t, events: s, checkpoints: r, onRefresh: b, onOpenDiff: y }) 
           ")"
         ] }),
         t.status === "running" && /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-danger ac-btn-xs", onClick: () => {
-          R();
+          D();
         }, children: "Stop" })
       ] })
     ] }),
     r.length > 0 && /* @__PURE__ */ a("div", { className: "ac-checkpoints", "aria-label": "Checkpoints", children: [
       /* @__PURE__ */ e("span", { className: "ac-muted", children: "Checkpoints:" }),
-      r.slice(0, 5).map((i) => /* @__PURE__ */ a(
+      r.slice(0, 5).map((s) => /* @__PURE__ */ a(
         "button",
         {
           type: "button",
           className: "ac-btn ac-btn-xs",
-          title: `Restore ${i.message || i.id}`,
+          title: `Restore ${s.message || s.id}`,
           onClick: () => {
-            c(i.id);
+            i(s.id);
           },
           children: [
             "Restore ",
-            i.id.slice(0, 8)
+            s.id.slice(0, 8)
           ]
         },
-        i.id
+        s.id
       ))
     ] }),
     /* @__PURE__ */ a("div", { className: "ac-events", children: [
-      s.map((i) => i.type === "message.user" ? /* @__PURE__ */ a("div", { className: "ac-msg ac-msg-user", children: [
+      c.map((s) => s.type === "message.user" ? /* @__PURE__ */ a("div", { className: "ac-msg ac-msg-user", children: [
         /* @__PURE__ */ e("div", { className: "ac-msg-label", children: "You" }),
-        /* @__PURE__ */ e("pre", { className: "ac-pre", children: String(i.payload.text || "") })
-      ] }, i.seq) : i.type === "message.completed" ? /* @__PURE__ */ a("div", { className: "ac-msg ac-msg-assistant", children: [
+        /* @__PURE__ */ e("pre", { className: "ac-pre", children: String(s.payload.text || "") })
+      ] }, s.seq) : s.type === "message.completed" ? /* @__PURE__ */ a("div", { className: "ac-msg ac-msg-assistant", children: [
         /* @__PURE__ */ e("div", { className: "ac-msg-label", children: t.engine }),
-        /* @__PURE__ */ e(Z, { children: String(i.payload.text || "") })
-      ] }, i.seq) : i.type === "step.thinking" ? /* @__PURE__ */ a("details", { className: "ac-step", children: [
+        /* @__PURE__ */ e(te, { children: String(s.payload.text || "") })
+      ] }, s.seq) : s.type === "step.thinking" ? /* @__PURE__ */ a("details", { className: "ac-step", children: [
         /* @__PURE__ */ e("summary", { children: "Thinking" }),
-        /* @__PURE__ */ e("p", { children: String(i.payload.text || "") })
-      ] }, i.seq) : i.type === "tool.call" || i.type === "tool.result" ? /* @__PURE__ */ a("details", { className: "ac-step", children: [
+        /* @__PURE__ */ e("p", { children: String(s.payload.text || "") })
+      ] }, s.seq) : s.type === "tool.call" || s.type === "tool.result" ? /* @__PURE__ */ a("details", { className: "ac-step", children: [
         /* @__PURE__ */ a("summary", { children: [
-          i.type === "tool.call" ? "Tool" : "Result",
+          s.type === "tool.call" ? "Tool" : "Result",
           ": ",
-          String(i.payload.tool || "action")
+          String(s.payload.tool || "action")
         ] }),
-        /* @__PURE__ */ e("pre", { className: "ac-pre", children: JSON.stringify(i.payload, null, 2) })
-      ] }, i.seq) : i.type === "run.steered" ? /* @__PURE__ */ a("div", { className: "ac-banner", children: [
+        /* @__PURE__ */ e("pre", { className: "ac-pre", children: JSON.stringify(s.payload, null, 2) })
+      ] }, s.seq) : s.type === "run.steered" ? /* @__PURE__ */ a("div", { className: "ac-banner", children: [
         "Steered mid-flight: ",
-        String(i.payload.instruction || "")
-      ] }, i.seq) : i.type === "run.failed" ? /* @__PURE__ */ a("div", { className: "ac-error", role: "alert", children: [
+        String(s.payload.instruction || "")
+      ] }, s.seq) : s.type === "run.failed" ? /* @__PURE__ */ a("div", { className: "ac-error", role: "alert", children: [
         "Run failed: ",
-        String(i.payload.error || "Unknown error")
-      ] }, i.seq) : null),
-      g && /* @__PURE__ */ a("div", { className: "ac-msg ac-msg-assistant ac-msg-streaming", "data-testid": "streaming-message", children: [
+        String(s.payload.error || "Unknown error")
+      ] }, s.seq) : null),
+      v && /* @__PURE__ */ a("div", { className: "ac-msg ac-msg-assistant ac-msg-streaming", "data-testid": "streaming-message", children: [
         /* @__PURE__ */ a("div", { className: "ac-msg-label", children: [
           t.engine,
           " · streaming…"
         ] }),
-        /* @__PURE__ */ e(Z, { children: g })
+        /* @__PURE__ */ e(te, { children: v })
       ] }),
       t.mode === "plan" && t.status === "completed" && /* @__PURE__ */ a("div", { className: "ac-plan-banner", "data-testid": "plan-approve-banner", children: [
         /* @__PURE__ */ e("span", { children: "Plan ready for review." }),
@@ -470,17 +470,17 @@ function ee({ run: t, events: s, checkpoints: r, onRefresh: b, onOpenDiff: y }) 
           {
             type: "button",
             className: "ac-btn ac-btn-primary ac-btn-xs",
-            disabled: v,
+            disabled: f,
             onClick: () => {
-              S();
+              $();
             },
             children: "Approve Plan & Execute"
           }
         )
       ] })
     ] }),
-    /* @__PURE__ */ a("form", { className: "ac-composer", onSubmit: (i) => {
-      p(i);
+    /* @__PURE__ */ a("form", { className: "ac-composer", onSubmit: (s) => {
+      d(s);
     }, children: [
       /* @__PURE__ */ e(
         "input",
@@ -489,42 +489,70 @@ function ee({ run: t, events: s, checkpoints: r, onRefresh: b, onOpenDiff: y }) 
           className: "ac-input",
           placeholder: t.status === "running" ? "Steer this running agent mid-flight…" : "Send a follow-up instruction…",
           value: o,
-          onChange: (i) => w(i.target.value)
+          onChange: (s) => w(s.target.value)
         }
       ),
-      /* @__PURE__ */ e("button", { type: "submit", className: "ac-btn ac-btn-primary", disabled: v || !o.trim(), children: t.status === "running" ? "Steer" : "Send" })
+      /* @__PURE__ */ e("button", { type: "submit", className: "ac-btn ac-btn-primary", disabled: f || !o.trim(), children: t.status === "running" ? "Steer" : "Send" })
     ] })
   ] });
 }
-function he({ workspaceId: t, terminalEnabled: s, events: r }) {
-  const [b, y] = u(""), [o, w] = u(""), [v, C] = u(!1), g = se(null);
-  K(() => {
-    if (!s || !t) return;
-    let h = !1;
-    return x.openPtySocket(t).then((R) => {
-      if (h) {
-        R.close();
+function he({ workspaceId: t, terminalEnabled: c, events: r }) {
+  const [m, y] = u(""), [o, w] = u(""), [f, k] = u(!1), v = ee(null), d = ee(null);
+  B(() => {
+    if (y(""), k(!1), !c || !t) return;
+    let i = !1;
+    return x.openPtySocket(t).then((s) => {
+      if (i) {
+        s.close();
         return;
       }
-      g.current = R, C(!0), R.addEventListener("message", (c) => {
-        y((i) => (i + String(c.data)).slice(-2e4));
-      }), R.addEventListener("close", () => C(!1));
-    }).catch(() => C(!1)), () => {
-      h = !0, g.current?.close(), g.current = null;
+      v.current = s, k(!0), s.addEventListener("message", (b) => {
+        y((N) => (N + String(b.data)).slice(-2e4));
+      }), s.addEventListener("close", () => k(!1));
+    }).catch(() => k(!1)), () => {
+      i = !0, v.current?.close(), v.current = null;
     };
-  }, [s, t]);
-  const p = (h) => {
-    h.preventDefault(), !(!g.current || !v) && (g.current.send(JSON.stringify({ type: "input", data: `${o}
+  }, [c, t]), B(() => {
+    d.current && (d.current.scrollTop = d.current.scrollHeight);
+  }, [m]);
+  const $ = (i) => {
+    i.preventDefault(), !(!v.current || !f) && (v.current.send(JSON.stringify({ type: "input", data: `${o}
 ` })), w(""));
-  }, S = r.filter((h) => h.type === "tool.call" || h.type === "tool.result");
+  }, g = () => {
+    !v.current || !f || v.current.send(JSON.stringify({ type: "input", data: "" }));
+  }, D = r.filter((i) => i.type === "tool.call" || i.type === "tool.result");
   return /* @__PURE__ */ a("div", { className: "ac-terminal", "data-testid": "terminal-pane", children: [
     /* @__PURE__ */ a("div", { className: "ac-diff-toolbar", children: [
-      /* @__PURE__ */ e("strong", { children: s ? "Interactive Workspace Terminal" : "Command Output Log" }),
-      /* @__PURE__ */ e("span", { className: "ac-chip", children: s ? v ? "Connected" : "Disconnected" : "Read-only log" })
+      /* @__PURE__ */ e("strong", { children: c ? "Interactive Workspace Terminal" : "Command Output Log" }),
+      /* @__PURE__ */ a("div", { className: "ac-btn-row", children: [
+        c && /* @__PURE__ */ a(X, { children: [
+          /* @__PURE__ */ e(
+            "button",
+            {
+              type: "button",
+              className: "ac-btn ac-btn-xs",
+              disabled: !f,
+              title: "Send interrupt (Ctrl+C)",
+              onClick: g,
+              children: "Ctrl+C"
+            }
+          ),
+          /* @__PURE__ */ e(
+            "button",
+            {
+              type: "button",
+              className: "ac-btn ac-btn-xs",
+              onClick: () => y(""),
+              children: "Clear"
+            }
+          )
+        ] }),
+        /* @__PURE__ */ e("span", { className: "ac-chip", children: c ? f ? "Connected" : "Disconnected" : "Read-only log" })
+      ] })
     ] }),
-    s ? /* @__PURE__ */ a(ie, { children: [
-      /* @__PURE__ */ e("pre", { className: "ac-term-output", children: b || "Shell ready. Type a command below." }),
-      /* @__PURE__ */ a("form", { className: "ac-composer", onSubmit: p, children: [
+    c ? /* @__PURE__ */ a(X, { children: [
+      /* @__PURE__ */ e("pre", { ref: d, className: "ac-term-output", children: m || "Shell ready. Type a command below." }),
+      /* @__PURE__ */ a("form", { className: "ac-composer", onSubmit: $, children: [
         /* @__PURE__ */ e(
           "input",
           {
@@ -532,43 +560,43 @@ function he({ workspaceId: t, terminalEnabled: s, events: r }) {
             className: "ac-input",
             placeholder: "Run command in workspace…",
             value: o,
-            onChange: (h) => w(h.target.value)
+            onChange: (i) => w(i.target.value)
           }
         ),
-        /* @__PURE__ */ e("button", { type: "submit", className: "ac-btn ac-btn-primary", disabled: !v, children: "Run" })
+        /* @__PURE__ */ e("button", { type: "submit", className: "ac-btn ac-btn-primary", disabled: !f, children: "Run" })
       ] })
-    ] }) : /* @__PURE__ */ e("div", { className: "ac-term-events", children: S.length === 0 ? /* @__PURE__ */ a("div", { className: "ac-empty", children: [
+    ] }) : /* @__PURE__ */ e("div", { className: "ac-term-events", children: D.length === 0 ? /* @__PURE__ */ a("div", { className: "ac-empty", children: [
       "No tool/command output yet. Start server with ",
       /* @__PURE__ */ e("code", { children: "--enable-terminal" }),
       " for an interactive shell."
-    ] }) : S.map((h) => /* @__PURE__ */ a("pre", { className: "ac-pre", children: [
+    ] }) : D.map((i) => /* @__PURE__ */ a("pre", { className: "ac-pre", children: [
       "[",
-      h.type,
+      i.type,
       "] ",
-      JSON.stringify(h.payload, null, 2)
-    ] }, h.seq)) })
+      JSON.stringify(i.payload, null, 2)
+    ] }, i.seq)) })
   ] });
 }
 function me({
   workspaces: t,
-  runs: s,
+  runs: c,
   allowWebAdd: r,
-  activeRunId: b,
+  activeRunId: m,
   splitRunId: y,
   pendingApprovals: o,
   onSelectRun: w,
-  onNewRun: v,
-  onAddWorkspace: C,
-  onRemoveWorkspace: g,
-  onOpenInbox: p
+  onNewRun: f,
+  onAddWorkspace: k,
+  onRemoveWorkspace: v,
+  onOpenInbox: d
 }) {
-  const [S, h] = u(!1), [R, c] = u(""), [i, f] = u(""), N = async () => {
-    if (R.trim()) {
-      f("");
+  const [$, g] = u(!1), [D, i] = u(""), [s, b] = u(""), N = async () => {
+    if (D.trim()) {
+      b("");
       try {
-        await C(R.trim()), c(""), h(!1);
-      } catch (k) {
-        f(k instanceof Error ? k.message : String(k));
+        await k(D.trim()), i(""), g(!1);
+      } catch (C) {
+        b(C instanceof Error ? C.message : String(C));
       }
     }
   };
@@ -576,7 +604,7 @@ function me({
     /* @__PURE__ */ a("div", { className: "ac-sidebar-head", children: [
       /* @__PURE__ */ e("span", { className: "ac-brand", children: "PraisonAI Code" }),
       /* @__PURE__ */ a("div", { className: "ac-btn-row", children: [
-        /* @__PURE__ */ a("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: p, "aria-label": "Agent Inbox", children: [
+        /* @__PURE__ */ a("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: d, "aria-label": "Agent Inbox", children: [
           "Inbox",
           o > 0 ? ` (${o})` : ""
         ] }),
@@ -585,25 +613,25 @@ function me({
           {
             type: "button",
             className: "ac-btn ac-btn-primary ac-btn-xs",
-            onClick: () => v(t[0]?.id),
+            onClick: () => f(t[0]?.id),
             disabled: t.length === 0,
             children: "+ Run"
           }
         )
       ] })
     ] }),
-    r && /* @__PURE__ */ e("div", { className: "ac-add-ws", children: S ? /* @__PURE__ */ a("div", { className: "ac-add-ws-form", children: [
+    r && /* @__PURE__ */ e("div", { className: "ac-add-ws", children: $ ? /* @__PURE__ */ a("div", { className: "ac-add-ws-form", children: [
       /* @__PURE__ */ e(
         "input",
         {
           type: "text",
           className: "ac-input",
           placeholder: "/path/to/repo",
-          value: R,
+          value: D,
           autoFocus: !0,
-          onChange: (k) => c(k.target.value),
-          onKeyDown: (k) => {
-            k.key === "Enter" && N(), k.key === "Escape" && h(!1);
+          onChange: (C) => i(C.target.value),
+          onKeyDown: (C) => {
+            C.key === "Enter" && N(), C.key === "Escape" && g(!1);
           }
         }
       ),
@@ -611,23 +639,23 @@ function me({
         /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-primary ac-btn-xs", onClick: () => {
           N();
         }, children: "Add" }),
-        /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: () => h(!1), children: "Cancel" })
+        /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: () => g(!1), children: "Cancel" })
       ] }),
-      i && /* @__PURE__ */ e("p", { className: "ac-error", role: "alert", children: i })
-    ] }) : /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs ac-w-full", onClick: () => h(!0), children: "+ Add Workspace Folder" }) }),
+      s && /* @__PURE__ */ e("p", { className: "ac-error", role: "alert", children: s })
+    ] }) : /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs ac-w-full", onClick: () => g(!0), children: "+ Add Workspace Folder" }) }),
     /* @__PURE__ */ a("div", { className: "ac-ws-list", children: [
       t.length === 0 && /* @__PURE__ */ a("div", { className: "ac-empty", children: [
         "No workspaces registered. Start with ",
         /* @__PURE__ */ e("code", { children: "aiui code serve --workspace ." }),
         " or add a folder above."
       ] }),
-      t.map((k) => {
-        const A = s.filter(($) => $.workspace_id === k.id);
+      t.map((C) => {
+        const A = c.filter((S) => S.workspace_id === C.id);
         return /* @__PURE__ */ a("section", { className: "ac-ws-group", children: [
           /* @__PURE__ */ a("div", { className: "ac-ws-header", children: [
             /* @__PURE__ */ a("div", { className: "ac-ws-title", children: [
-              /* @__PURE__ */ e("strong", { children: k.name }),
-              k.branch && /* @__PURE__ */ e("span", { className: "ac-chip", children: k.branch })
+              /* @__PURE__ */ e("strong", { children: C.name }),
+              C.branch && /* @__PURE__ */ e("span", { className: "ac-chip", children: C.branch })
             ] }),
             /* @__PURE__ */ a("div", { className: "ac-btn-row", children: [
               /* @__PURE__ */ e(
@@ -635,8 +663,8 @@ function me({
                 {
                   type: "button",
                   className: "ac-btn ac-btn-xs",
-                  "aria-label": `New run in ${k.name}`,
-                  onClick: () => v(k.id),
+                  "aria-label": `New run in ${C.name}`,
+                  onClick: () => f(C.id),
                   children: "+"
                 }
               ),
@@ -645,50 +673,50 @@ function me({
                 {
                   type: "button",
                   className: "ac-btn ac-btn-xs",
-                  "aria-label": `Remove workspace ${k.name}`,
-                  title: `Remove ${k.name}`,
+                  "aria-label": `Remove workspace ${C.name}`,
+                  title: `Remove ${C.name}`,
                   onClick: () => {
-                    g(k.id);
+                    v(C.id);
                   },
                   children: "×"
                 }
               )
             ] })
           ] }),
-          A.length === 0 ? /* @__PURE__ */ e("p", { className: "ac-muted ac-ws-empty", children: "No runs yet" }) : /* @__PURE__ */ e("ul", { className: "ac-run-list", children: A.map(($) => {
-            const _ = $.id === b, L = $.id === y;
+          A.length === 0 ? /* @__PURE__ */ e("p", { className: "ac-muted ac-ws-empty", children: "No runs yet" }) : /* @__PURE__ */ e("ul", { className: "ac-run-list", children: A.map((S) => {
+            const _ = S.id === m, L = S.id === y;
             return /* @__PURE__ */ e("li", { children: /* @__PURE__ */ a(
               "button",
               {
                 type: "button",
                 className: `ac-run-item ${_ ? "is-active" : ""} ${L ? "is-split" : ""}`,
                 title: "Click to open; Cmd/Ctrl-click for 2-pane split view",
-                onClick: (m) => w($.id, m.metaKey || m.ctrlKey),
+                onClick: (h) => w(S.id, h.metaKey || h.ctrlKey),
                 children: [
                   /* @__PURE__ */ a("div", { className: "ac-run-row", children: [
-                    /* @__PURE__ */ e("span", { className: `ac-dot ac-dot-${$.status}`, "aria-hidden": "true" }),
-                    /* @__PURE__ */ e("span", { className: "ac-run-title", children: $.title })
+                    /* @__PURE__ */ e("span", { className: `ac-dot ac-dot-${S.status}`, "aria-hidden": "true" }),
+                    /* @__PURE__ */ e("span", { className: "ac-run-title", children: S.title })
                   ] }),
                   /* @__PURE__ */ a("div", { className: "ac-run-meta", children: [
-                    /* @__PURE__ */ e("span", { children: $.engine }),
-                    $.branch && /* @__PURE__ */ e("span", { children: $.branch }),
-                    ($.additions > 0 || $.deletions > 0) && /* @__PURE__ */ a("span", { children: [
+                    /* @__PURE__ */ e("span", { children: S.engine }),
+                    S.branch && /* @__PURE__ */ e("span", { children: S.branch }),
+                    (S.additions > 0 || S.deletions > 0) && /* @__PURE__ */ a("span", { children: [
                       /* @__PURE__ */ a("span", { className: "ac-add", children: [
                         "+",
-                        $.additions
+                        S.additions
                       ] }),
                       " ",
                       /* @__PURE__ */ a("span", { className: "ac-del", children: [
                         "-",
-                        $.deletions
+                        S.deletions
                       ] })
                     ] })
                   ] })
                 ]
               }
-            ) }, $.id);
+            ) }, S.id);
           }) })
-        ] }, k.id);
+        ] }, C.id);
       })
     ] })
   ] });
@@ -696,74 +724,74 @@ function me({
 const ue = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
 function be(t) {
   if (!t) return [];
-  const s = [];
-  let r = 0, b = 0, y = !1;
+  const c = [];
+  let r = 0, m = 0, y = !1;
   for (const o of t.split(`
 `)) {
     const w = ue.exec(o);
     if (w) {
-      r = Number(w[1]), b = Number(w[2]), y = !0, s.push({ kind: "hunk", oldLine: null, newLine: null, text: o });
+      r = Number(w[1]), m = Number(w[2]), y = !0, c.push({ kind: "hunk", oldLine: null, newLine: null, text: o });
       continue;
     }
-    y && (o.startsWith("+") ? s.push({ kind: "add", oldLine: null, newLine: b++, text: o.slice(1) }) : o.startsWith("-") ? s.push({ kind: "del", oldLine: r++, newLine: null, text: o.slice(1) }) : o.startsWith(" ") && s.push({ kind: "context", oldLine: r++, newLine: b++, text: o.slice(1) }));
+    y && (o.startsWith("+") ? c.push({ kind: "add", oldLine: null, newLine: m++, text: o.slice(1) }) : o.startsWith("-") ? c.push({ kind: "del", oldLine: r++, newLine: null, text: o.slice(1) }) : o.startsWith(" ") && c.push({ kind: "context", oldLine: r++, newLine: m++, text: o.slice(1) }));
   }
-  return s;
+  return c;
 }
 function fe(t) {
-  const s = [];
+  const c = [];
   let r = 0;
   for (; r < t.length; ) {
-    const b = t[r];
-    if (b.kind === "hunk" || b.kind === "context") {
-      s.push({ left: b, right: b }), r++;
+    const m = t[r];
+    if (m.kind === "hunk" || m.kind === "context") {
+      c.push({ left: m, right: m }), r++;
       continue;
     }
     const y = [], o = [];
     for (; r < t.length && t[r].kind === "del"; ) y.push(t[r++]);
     for (; r < t.length && t[r].kind === "add"; ) o.push(t[r++]);
     const w = Math.max(y.length, o.length);
-    for (let v = 0; v < w; v++)
-      s.push({ left: y[v] ?? null, right: o[v] ?? null });
+    for (let f = 0; f < w; f++)
+      c.push({ left: y[f] ?? null, right: o[f] ?? null });
   }
-  return s;
+  return c;
 }
-function ve({ run: t, diff: s, onRefresh: r, onCommentsSent: b }) {
-  const [y, o] = u(""), [w, v] = u("unified"), [C, g] = u([]), [p, S] = u(null), [h, R] = u(""), [c, i] = u(""), [f, N] = u(""), [k, A] = u(null), [$, _] = u(!1), L = s?.files ?? [];
-  K(() => {
+function ye({ run: t, diff: c, onRefresh: r, onCommentsSent: m }) {
+  const [y, o] = u(""), [w, f] = u("unified"), [k, v] = u([]), [d, $] = u(null), [g, D] = u(""), [i, s] = u(""), [b, N] = u(""), [C, A] = u(null), [S, _] = u(!1), L = c?.files ?? [];
+  B(() => {
     L.length > 0 && !L.some((n) => n.path === y) && o(L[0].path);
   }, [L, y]);
-  const m = L.find((n) => n.path === y) ?? L[0] ?? null, T = X(() => be(m?.patch ?? ""), [m?.patch]), J = X(() => fe(T), [T]), q = () => {
-    !p || !h.trim() || (g((n) => [
+  const h = L.find((n) => n.path === y) ?? L[0] ?? null, W = Z(() => be(h?.patch ?? ""), [h?.patch]), J = Z(() => fe(W), [W]), q = () => {
+    !d || !g.trim() || (v((n) => [
       ...n,
       {
-        id: `${p.path}:${p.side}:${p.line}:${Date.now()}`,
-        path: p.path,
-        line: p.line,
-        side: p.side,
-        body: h.trim()
+        id: `${d.path}:${d.side}:${d.line}:${Date.now()}`,
+        path: d.path,
+        line: d.line,
+        side: d.side,
+        body: g.trim()
       }
-    ]), R(""), S(null));
+    ]), D(""), $(null));
   }, j = async () => {
-    if (!(C.length === 0 && !c.trim())) {
+    if (!(k.length === 0 && !i.trim())) {
       _(!0);
       try {
-        await x.sendMessage(t.id, c.trim(), C), g([]), i(""), P("Review feedback sent", { description: `Sent to ${t.title}` }), b();
+        await x.sendMessage(t.id, i.trim(), k), v([]), s(""), R("Review feedback sent", { description: `Sent to ${t.title}` }), m();
       } catch (n) {
-        P("Failed to send feedback", { description: String(n), type: "error" });
+        R("Failed to send feedback", { description: String(n), type: "error" });
       } finally {
         _(!1);
       }
     }
-  }, d = (n) => {
+  }, p = (n) => {
     (n.metaKey || n.ctrlKey) && n.key === "Enter" && (n.preventDefault(), j());
   }, l = async () => {
-    if (f.trim()) {
+    if (b.trim()) {
       _(!0);
       try {
-        const n = await x.commit(t.id, f.trim());
-        N(""), P("Committed changes", { description: `Commit ${n.sha}` }), r();
+        const n = await x.commit(t.id, b.trim());
+        N(""), R("Committed changes", { description: `Commit ${n.sha}` }), r();
       } catch (n) {
-        P("Commit failed", { description: String(n), type: "error" });
+        R("Commit failed", { description: String(n), type: "error" });
       } finally {
         _(!1);
       }
@@ -772,19 +800,19 @@ function ve({ run: t, diff: s, onRefresh: r, onCommentsSent: b }) {
     _(!0);
     try {
       const n = await x.mergeWorktree(t.id);
-      P("Worktree merged", { description: `Merged ${n.branch}` }), r();
+      R("Worktree merged", { description: `Merged ${n.branch}` }), r();
     } catch (n) {
-      P("Merge failed", { description: String(n), type: "error" });
+      R("Merge failed", { description: String(n), type: "error" });
     } finally {
       _(!1);
     }
-  }, B = async () => {
+  }, K = async () => {
     if (window.confirm(`Discard isolated worktree ${t.branch}?`)) {
       _(!0);
       try {
-        await x.discardWorktree(t.id), P("Worktree discarded", { description: t.branch }), r();
+        await x.discardWorktree(t.id), R("Worktree discarded", { description: t.branch }), r();
       } catch (n) {
-        P("Discard failed", { description: String(n), type: "error" });
+        R("Discard failed", { description: String(n), type: "error" });
       } finally {
         _(!1);
       }
@@ -793,11 +821,11 @@ function ve({ run: t, diff: s, onRefresh: r, onCommentsSent: b }) {
     _(!0);
     try {
       const n = await x.openshipReview(t.id);
-      A({ kind: "Self-Review", data: n }), P("OpenShip Self-Review", {
+      A({ kind: "Self-Review", data: n }), R("OpenShip Self-Review", {
         description: n.available ? `Branch ${String(n.branch || t.branch)} checked` : String(n.error || "Unavailable")
       });
     } catch (n) {
-      P("OpenShip Review failed", { description: String(n), type: "error" });
+      R("OpenShip Review failed", { description: String(n), type: "error" });
     } finally {
       _(!1);
     }
@@ -805,11 +833,11 @@ function ve({ run: t, diff: s, onRefresh: r, onCommentsSent: b }) {
     _(!0);
     try {
       const n = await x.openshipDraftPr(t.id, t.title);
-      A({ kind: "Draft PR", data: n }), P("OpenShip Draft PR", {
+      A({ kind: "Draft PR", data: n }), R("OpenShip Draft PR", {
         description: String(n.url || n.error || n.result || "Draft PR requested")
       });
     } catch (n) {
-      P("Draft PR failed", { description: String(n), type: "error" });
+      R("Draft PR failed", { description: String(n), type: "error" });
     } finally {
       _(!1);
     }
@@ -822,15 +850,15 @@ function ve({ run: t, diff: s, onRefresh: r, onCommentsSent: b }) {
           L.length,
           ")"
         ] }),
-        s && /* @__PURE__ */ a("span", { className: "ac-stat", children: [
+        c && /* @__PURE__ */ a("span", { className: "ac-stat", children: [
           /* @__PURE__ */ a("span", { className: "ac-add", children: [
             "+",
-            s.additions
+            c.additions
           ] }),
           " ",
           /* @__PURE__ */ a("span", { className: "ac-del", children: [
             "-",
-            s.deletions
+            c.deletions
           ] })
         ] })
       ] }),
@@ -840,7 +868,7 @@ function ve({ run: t, diff: s, onRefresh: r, onCommentsSent: b }) {
           {
             type: "button",
             className: `ac-btn ac-btn-xs ${w === "unified" ? "ac-btn-active" : ""}`,
-            onClick: () => v("unified"),
+            onClick: () => f("unified"),
             children: "Unified"
           }
         ),
@@ -849,7 +877,7 @@ function ve({ run: t, diff: s, onRefresh: r, onCommentsSent: b }) {
           {
             type: "button",
             className: `ac-btn ac-btn-xs ${w === "split" ? "ac-btn-active" : ""}`,
-            onClick: () => v("split"),
+            onClick: () => f("split"),
             children: "Split"
           }
         ),
@@ -861,7 +889,7 @@ function ve({ run: t, diff: s, onRefresh: r, onCommentsSent: b }) {
         "button",
         {
           type: "button",
-          className: `ac-file-item ${m?.path === n.path ? "is-selected" : ""}`,
+          className: `ac-file-item ${h?.path === n.path ? "is-selected" : ""}`,
           onClick: () => o(n.path),
           children: [
             /* @__PURE__ */ e("span", { className: "ac-file-path", children: n.path }),
@@ -879,14 +907,14 @@ function ve({ run: t, diff: s, onRefresh: r, onCommentsSent: b }) {
           ]
         }
       ) }, n.path)) }),
-      /* @__PURE__ */ a("div", { className: "ac-diff-code", role: "region", "aria-label": m?.path || "Diff", children: [
+      /* @__PURE__ */ a("div", { className: "ac-diff-code", role: "region", "aria-label": h?.path || "Diff", children: [
         /* @__PURE__ */ a("div", { className: "ac-diff-file-head", children: [
-          /* @__PURE__ */ e("code", { children: m?.path }),
+          /* @__PURE__ */ e("code", { children: h?.path }),
           /* @__PURE__ */ e("span", { className: "ac-muted", children: "Click any line to add an inline review comment" })
         ] }),
-        w === "unified" ? /* @__PURE__ */ e("div", { className: "ac-code-table", children: T.map((n, G) => {
-          const M = n.newLine ?? n.oldLine, F = n.kind === "del" ? "old" : "new", Y = C.filter(
-            (W) => W.path === m?.path && W.line === M && W.side === F
+        w === "unified" ? /* @__PURE__ */ e("div", { className: "ac-code-table", children: W.map((n, H) => {
+          const M = n.newLine ?? n.oldLine, F = n.kind === "del" ? "old" : "new", Y = k.filter(
+            (T) => T.path === h?.path && T.line === M && T.side === F
           );
           return /* @__PURE__ */ a("div", { children: [
             /* @__PURE__ */ a(
@@ -894,7 +922,7 @@ function ve({ run: t, diff: s, onRefresh: r, onCommentsSent: b }) {
               {
                 className: `ac-code-line ac-line-${n.kind}`,
                 onClick: () => {
-                  n.kind !== "hunk" && m && M && S({ path: m.path, line: M, side: F });
+                  n.kind !== "hunk" && h && M && $({ path: h.path, line: M, side: F });
                 },
                 children: [
                   /* @__PURE__ */ e("span", { className: "ac-ln", children: n.oldLine ?? "" }),
@@ -903,42 +931,42 @@ function ve({ run: t, diff: s, onRefresh: r, onCommentsSent: b }) {
                 ]
               }
             ),
-            Y.map((W) => /* @__PURE__ */ a("div", { className: "ac-inline-comment", children: [
-              /* @__PURE__ */ e("span", { children: W.body }),
+            Y.map((T) => /* @__PURE__ */ a("div", { className: "ac-inline-comment", children: [
+              /* @__PURE__ */ e("span", { children: T.body }),
               /* @__PURE__ */ e(
                 "button",
                 {
                   type: "button",
                   className: "ac-btn ac-btn-xs",
                   "aria-label": "Remove comment",
-                  onClick: () => g((E) => E.filter((z) => z.id !== W.id)),
+                  onClick: () => v((E) => E.filter((z) => z.id !== T.id)),
                   children: "Remove"
                 }
               )
-            ] }, W.id)),
-            p && m && p.path === m.path && p.line === M && p.side === F && /* @__PURE__ */ a("div", { className: "ac-comment-box", children: [
+            ] }, T.id)),
+            d && h && d.path === h.path && d.line === M && d.side === F && /* @__PURE__ */ a("div", { className: "ac-comment-box", children: [
               /* @__PURE__ */ e(
                 "input",
                 {
                   type: "text",
                   className: "ac-input",
-                  placeholder: `Comment on ${m.path}:${M}...`,
-                  value: h,
+                  placeholder: `Comment on ${h.path}:${M}...`,
+                  value: g,
                   autoFocus: !0,
-                  onChange: (W) => R(W.target.value),
-                  onKeyDown: (W) => {
-                    W.key === "Enter" ? (W.preventDefault(), q()) : W.key === "Escape" && S(null);
+                  onChange: (T) => D(T.target.value),
+                  onKeyDown: (T) => {
+                    T.key === "Enter" ? (T.preventDefault(), q()) : T.key === "Escape" && $(null);
                   }
                 }
               ),
               /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-primary ac-btn-xs", onClick: q, children: "Add comment" }),
-              /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: () => S(null), children: "Cancel" })
+              /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: () => $(null), children: "Cancel" })
             ] })
-          ] }, G);
-        }) }) : /* @__PURE__ */ e("div", { className: "ac-split-table", children: J.map((n, G) => {
-          const M = n.left?.oldLine ?? null, F = n.right?.newLine ?? null, Y = C.filter(
-            (E) => E.path === m?.path && (E.side === "old" && M !== null && E.line === M || E.side === "new" && F !== null && E.line === F)
-          ), W = !!(p && m && p.path === m.path) && (p?.side === "old" && M !== null && p.line === M || p?.side === "new" && F !== null && p.line === F);
+          ] }, H);
+        }) }) : /* @__PURE__ */ e("div", { className: "ac-split-table", children: J.map((n, H) => {
+          const M = n.left?.oldLine ?? null, F = n.right?.newLine ?? null, Y = k.filter(
+            (E) => E.path === h?.path && (E.side === "old" && M !== null && E.line === M || E.side === "new" && F !== null && E.line === F)
+          ), T = !!(d && h && d.path === h.path) && (d?.side === "old" && M !== null && d.line === M || d?.side === "new" && F !== null && d.line === F);
           return /* @__PURE__ */ a("div", { children: [
             /* @__PURE__ */ a("div", { className: "ac-split-row", children: [
               /* @__PURE__ */ a(
@@ -946,7 +974,7 @@ function ve({ run: t, diff: s, onRefresh: r, onCommentsSent: b }) {
                 {
                   className: `ac-split-cell ac-line-${n.left?.kind ?? "empty"}`,
                   onClick: () => {
-                    n.left && n.left.kind !== "hunk" && m && n.left.oldLine && S({ path: m.path, line: n.left.oldLine, side: "old" });
+                    n.left && n.left.kind !== "hunk" && h && n.left.oldLine && $({ path: h.path, line: n.left.oldLine, side: "old" });
                   },
                   children: [
                     /* @__PURE__ */ e("span", { className: "ac-ln", children: n.left?.oldLine ?? "" }),
@@ -959,7 +987,7 @@ function ve({ run: t, diff: s, onRefresh: r, onCommentsSent: b }) {
                 {
                   className: `ac-split-cell ac-line-${n.right?.kind ?? "empty"}`,
                   onClick: () => {
-                    n.right && n.right.kind !== "hunk" && m && n.right.newLine && S({ path: m.path, line: n.right.newLine, side: "new" });
+                    n.right && n.right.kind !== "hunk" && h && n.right.newLine && $({ path: h.path, line: n.right.newLine, side: "new" });
                   },
                   children: [
                     /* @__PURE__ */ e("span", { className: "ac-ln", children: n.right?.newLine ?? "" }),
@@ -983,54 +1011,54 @@ function ve({ run: t, diff: s, onRefresh: r, onCommentsSent: b }) {
                   type: "button",
                   className: "ac-btn ac-btn-xs",
                   "aria-label": "Remove comment",
-                  onClick: () => g((z) => z.filter((ce) => ce.id !== E.id)),
+                  onClick: () => v((z) => z.filter((ce) => ce.id !== E.id)),
                   children: "Remove"
                 }
               )
             ] }, E.id)),
-            W && p && m && /* @__PURE__ */ a("div", { className: "ac-comment-box", children: [
+            T && d && h && /* @__PURE__ */ a("div", { className: "ac-comment-box", children: [
               /* @__PURE__ */ e(
                 "input",
                 {
                   type: "text",
                   className: "ac-input",
-                  placeholder: `Comment on ${m.path}:${p.line} (${p.side})...`,
-                  value: h,
+                  placeholder: `Comment on ${h.path}:${d.line} (${d.side})...`,
+                  value: g,
                   autoFocus: !0,
-                  onChange: (E) => R(E.target.value),
+                  onChange: (E) => D(E.target.value),
                   onKeyDown: (E) => {
-                    E.key === "Enter" ? (E.preventDefault(), q()) : E.key === "Escape" && S(null);
+                    E.key === "Enter" ? (E.preventDefault(), q()) : E.key === "Escape" && $(null);
                   }
                 }
               ),
               /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-primary ac-btn-xs", onClick: q, children: "Add comment" }),
-              /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: () => S(null), children: "Cancel" })
+              /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: () => $(null), children: "Cancel" })
             ] })
-          ] }, G);
+          ] }, H);
         }) })
       ] })
     ] }),
-    k && /* @__PURE__ */ a("div", { className: "ac-openship-result", "data-testid": "openship-result", children: [
+    C && /* @__PURE__ */ a("div", { className: "ac-openship-result", "data-testid": "openship-result", children: [
       /* @__PURE__ */ a("div", { className: "ac-approval-head", children: [
         /* @__PURE__ */ a("strong", { children: [
           "OpenShip ",
-          k.kind
+          C.kind
         ] }),
         /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: () => A(null), children: "Dismiss" })
       ] }),
-      /* @__PURE__ */ e("pre", { className: "ac-pre", children: JSON.stringify(k.data, null, 2) })
+      /* @__PURE__ */ e("pre", { className: "ac-pre", children: JSON.stringify(C.data, null, 2) })
     ] }),
-    (C.length > 0 || L.length > 0) && /* @__PURE__ */ a("div", { className: "ac-review-footer", children: [
+    (k.length > 0 || L.length > 0) && /* @__PURE__ */ a("div", { className: "ac-review-footer", children: [
       /* @__PURE__ */ a("div", { className: "ac-review-send", children: [
         /* @__PURE__ */ e(
           "textarea",
           {
             className: "ac-textarea",
             rows: 2,
-            placeholder: C.length > 0 ? `${C.length} inline comment(s) queued — optional summary note (Cmd+Enter to send to agent)` : "Ask the agent to refine this diff (Cmd+Enter to send)",
-            value: c,
-            onChange: (n) => i(n.target.value),
-            onKeyDown: d
+            placeholder: k.length > 0 ? `${k.length} inline comment(s) queued — optional summary note (Cmd+Enter to send to agent)` : "Ask the agent to refine this diff (Cmd+Enter to send)",
+            value: i,
+            onChange: (n) => s(n.target.value),
+            onKeyDown: p
           }
         ),
         /* @__PURE__ */ a(
@@ -1038,13 +1066,13 @@ function ve({ run: t, diff: s, onRefresh: r, onCommentsSent: b }) {
           {
             type: "button",
             className: "ac-btn ac-btn-primary",
-            disabled: $ || C.length === 0 && !c.trim(),
+            disabled: S || k.length === 0 && !i.trim(),
             onClick: () => {
               j();
             },
             children: [
               "Send Review (",
-              C.length,
+              k.length,
               ")"
             ]
           }
@@ -1057,96 +1085,96 @@ function ve({ run: t, diff: s, onRefresh: r, onCommentsSent: b }) {
             type: "text",
             className: "ac-input",
             placeholder: "Commit message...",
-            value: f,
+            value: b,
             onChange: (n) => N(n.target.value)
           }
         ),
-        /* @__PURE__ */ e("button", { type: "button", className: "ac-btn", disabled: $ || !f.trim(), onClick: () => {
+        /* @__PURE__ */ e("button", { type: "button", className: "ac-btn", disabled: S || !b.trim(), onClick: () => {
           l();
         }, children: "Commit" }),
-        t.is_worktree && /* @__PURE__ */ a(ie, { children: [
-          /* @__PURE__ */ e("button", { type: "button", className: "ac-btn", disabled: $, onClick: () => {
+        t.is_worktree && /* @__PURE__ */ a(X, { children: [
+          /* @__PURE__ */ e("button", { type: "button", className: "ac-btn", disabled: S, onClick: () => {
             O();
           }, children: "Merge Worktree" }),
-          /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-danger", disabled: $, onClick: () => {
-            B();
+          /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-danger", disabled: S, onClick: () => {
+            K();
           }, children: "Discard" })
         ] }),
-        /* @__PURE__ */ e("button", { type: "button", className: "ac-btn", disabled: $, onClick: () => {
+        /* @__PURE__ */ e("button", { type: "button", className: "ac-btn", disabled: S, onClick: () => {
           Q();
         }, children: "Self-Review" }),
-        /* @__PURE__ */ e("button", { type: "button", className: "ac-btn", disabled: $, onClick: () => {
+        /* @__PURE__ */ e("button", { type: "button", className: "ac-btn", disabled: S, onClick: () => {
           U();
         }, children: "Draft PR" })
       ] })
     ] })
   ] });
 }
-function te(t) {
-  const [s, r] = u(null), [b, y] = u([]), [o, w] = u(null), [v, C] = u([]), g = oe(async () => {
+function ne(t) {
+  const [c, r] = u(null), [m, y] = u([]), [o, w] = u(null), [f, k] = u([]), v = oe(async () => {
     if (t)
       try {
-        const [p, S, h] = await Promise.all([
+        const [d, $, g] = await Promise.all([
           x.getRun(t),
           x.diff(t),
           x.checkpoints(t)
         ]);
-        r(p.run), y(p.events), w(S), C(h.checkpoints);
+        r(d.run), y(d.events), w($), k(g.checkpoints);
       } catch {
       }
   }, [t]);
-  return K(() => {
+  return B(() => {
     if (!t) {
-      r(null), y([]), w(null), C([]);
+      r(null), y([]), w(null), k([]);
       return;
     }
-    g();
-    let p = !1, S = null;
-    return x.openRunSocket(t, 0).then((h) => {
-      if (p) {
-        h.close();
+    v();
+    let d = !1, $ = null;
+    return x.openRunSocket(t, 0).then((g) => {
+      if (d) {
+        g.close();
         return;
       }
-      S = h, h.addEventListener("message", (R) => {
+      $ = g, g.addEventListener("message", (D) => {
         try {
-          const c = JSON.parse(String(R.data));
-          y((i) => i.some((f) => f.seq === c.seq) ? i : [...i, c]), (c.type === "run.completed" || c.type === "run.failed" || c.type === "run.interrupted" || c.type === "diff.updated") && g();
+          const i = JSON.parse(String(D.data));
+          y((s) => s.some((b) => b.seq === i.seq) ? s : [...s, i]), (i.type === "run.completed" || i.type === "run.failed" || i.type === "run.interrupted" || i.type === "diff.updated") && v();
         } catch {
         }
       });
     }).catch(() => {
     }), () => {
-      p = !0, S?.close();
+      d = !0, $?.close();
     };
-  }, [g, t]), { run: s, events: b, diff: o, checkpoints: v, refresh: g };
+  }, [v, t]), { run: c, events: m, diff: o, checkpoints: f, refresh: v };
 }
-function ye() {
-  const t = H("code:workspaces", (l) => x.workspaces(l), { intervalMs: 15e3 }), s = H("code:runs", (l) => x.runs(void 0, l), { intervalMs: 5e3 }), r = H("code:engines", (l) => x.engines(l), { intervalMs: 6e4 }), b = H("code:health", (l) => x.health(l), { intervalMs: 15e3 }), y = H("code:approvals", (l) => x.approvals(void 0, l), { intervalMs: 5e3 }), o = t.data?.workspaces ?? [], w = t.data?.allow_web_add ?? !1, v = s.data?.runs ?? [], C = r.data?.engines ?? [], g = y.data?.approvals ?? [], p = g.filter((l) => l.status === "pending").length + v.filter((l) => l.mode === "plan" && l.status === "completed" || l.status === "failed").length, S = b.data?.terminal_enabled ?? !1, [h, R] = u(""), [c, i] = u(""), [f, N] = u("diff"), [k, A] = u("runs"), [$, _] = u(null);
-  K(() => {
-    !h && v.length > 0 && R(v[0].id);
-  }, [h, v]);
-  const L = se({
+function ve() {
+  const t = G("code:workspaces", (l) => x.workspaces(l), { intervalMs: 15e3 }), c = G("code:runs", (l) => x.runs(void 0, l), { intervalMs: 5e3 }), r = G("code:engines", (l) => x.engines(l), { intervalMs: 6e4 }), m = G("code:health", (l) => x.health(l), { intervalMs: 15e3 }), y = G("code:approvals", (l) => x.approvals(void 0, l), { intervalMs: 5e3 }), o = t.data?.workspaces ?? [], w = t.data?.allow_web_add ?? !1, f = c.data?.runs ?? [], k = r.data?.engines ?? [], v = y.data?.approvals ?? [], d = v.filter((l) => l.status === "pending").length + f.filter((l) => l.mode === "plan" && l.status === "completed" || l.status === "failed").length, $ = m.data?.terminal_enabled ?? !1, [g, D] = u(""), [i, s] = u(""), [b, N] = u("diff"), [C, A] = u("runs"), [S, _] = u(null);
+  B(() => {
+    !g && f.length > 0 && D(f[0].id);
+  }, [g, f]);
+  const L = ee({
     workspaces: t.refresh,
-    runs: s.refresh,
+    runs: c.refresh,
     approvals: y.refresh
   });
   L.current = {
     workspaces: t.refresh,
-    runs: s.refresh,
+    runs: c.refresh,
     approvals: y.refresh
-  }, K(() => {
+  }, B(() => {
     let l = !1, O = null;
-    return x.openGlobalSocket().then((B) => {
+    return x.openGlobalSocket().then((K) => {
       if (l) {
-        B.close();
+        K.close();
         return;
       }
-      O = B, B.addEventListener("message", (Q) => {
+      O = K, K.addEventListener("message", (Q) => {
         try {
           const U = JSON.parse(String(Q.data));
           if (U.type === "approval.requested") {
             const n = String(U.payload.tool_name || "tool");
-            P("Approval required", { description: `${n} requested in run ${U.run_id}` }), le.push({
+            R("Approval required", { description: `${n} requested in run ${U.run_id}` }), le.push({
               title: `Approval needed: ${n}`,
               type: "warning",
               category: "code-approval"
@@ -1155,9 +1183,9 @@ function ye() {
             L.current.approvals();
           else if (U.type === "ui.control") {
             const n = U.payload;
-            if (typeof n.run_id == "string" && n.run_id && (R(n.run_id), A("thread")), n.clear_split === !0 ? i("") : typeof n.split_run_id == "string" && n.split_run_id && i(n.split_run_id), (n.tab === "diff" || n.tab === "inbox" || n.tab === "terminal") && (N(n.tab), (n.tab === "diff" || n.tab === "inbox") && A(n.tab)), n.open_new_run === !0) {
-              const G = typeof n.workspace_id == "string" && n.workspace_id ? n.workspace_id : "";
-              _(G);
+            if (typeof n.run_id == "string" && n.run_id && (D(n.run_id), A("thread")), n.clear_split === !0 ? s("") : typeof n.split_run_id == "string" && n.split_run_id && s(n.split_run_id), (n.tab === "diff" || n.tab === "inbox" || n.tab === "terminal") && (N(n.tab), (n.tab === "diff" || n.tab === "inbox") && A(n.tab)), n.open_new_run === !0) {
+              const H = typeof n.workspace_id == "string" && n.workspace_id ? n.workspace_id : "";
+              _(H);
             }
             (n.refresh === !0 || n.run_id || n.split_run_id) && (L.current.workspaces(), L.current.runs(), L.current.approvals());
           } else (U.type.startsWith("run.") || U.type === "diff.updated") && L.current.runs();
@@ -1168,7 +1196,7 @@ function ye() {
     }), () => {
       l = !0, O?.close();
     };
-  }, []), K(() => {
+  }, []), B(() => {
     const l = () => _(o[0]?.id ?? ""), O = () => {
       N("inbox"), A("inbox");
     };
@@ -1176,26 +1204,26 @@ function ye() {
       window.removeEventListener("aiui-code:new-run", l), window.removeEventListener("aiui-code:open-inbox", O);
     };
   }, [o]);
-  const m = te(h), T = te(c), J = (l, O) => {
-    O && h && l !== h ? i((B) => B === l ? "" : l) : (R(l), c === l && i("")), A("thread");
+  const h = ne(g), W = ne(i), J = (l, O) => {
+    O && g && l !== g ? s((K) => K === l ? "" : l) : (D(l), i === l && s("")), A("thread");
   }, q = async (l) => {
     const O = await x.createRun(l);
-    await s.refresh(), R(O.id), A("thread");
+    await c.refresh(), D(O.id), A("thread");
   }, j = async (l) => {
     await x.addWorkspace(l), await t.refresh();
-  }, d = async (l) => {
+  }, p = async (l) => {
     await x.removeWorkspace(l), await t.refresh();
   };
-  return /* @__PURE__ */ a("div", { className: `ac-shell ac-mobile-${k}`, "data-testid": "aiui-code-workspace", children: [
+  return /* @__PURE__ */ a("div", { className: `ac-shell ac-mobile-${C}`, "data-testid": "aiui-code-workspace", children: [
     /* @__PURE__ */ e("nav", { className: "ac-mobile-tabs", "aria-label": "Workspace sections", children: ["runs", "thread", "diff", "inbox"].map((l) => /* @__PURE__ */ e(
       "button",
       {
         type: "button",
-        className: `ac-mobile-tab ${k === l ? "is-active" : ""}`,
+        className: `ac-mobile-tab ${C === l ? "is-active" : ""}`,
         onClick: () => {
           A(l), (l === "diff" || l === "inbox") && N(l);
         },
-        children: l === "inbox" && p > 0 ? `Inbox (${p})` : l[0].toUpperCase() + l.slice(1)
+        children: l === "inbox" && d > 0 ? `Inbox (${d})` : l[0].toUpperCase() + l.slice(1)
       },
       l
     )) }),
@@ -1203,29 +1231,29 @@ function ye() {
       me,
       {
         workspaces: o,
-        runs: v,
+        runs: f,
         allowWebAdd: w,
-        activeRunId: h,
-        splitRunId: c,
-        pendingApprovals: p,
+        activeRunId: g,
+        splitRunId: i,
+        pendingApprovals: d,
         onSelectRun: J,
         onNewRun: (l) => _(l ?? o[0]?.id ?? ""),
         onAddWorkspace: j,
-        onRemoveWorkspace: d,
+        onRemoveWorkspace: p,
         onOpenInbox: () => {
           N("inbox"), A("inbox");
         }
       }
     ) }),
-    /* @__PURE__ */ a("main", { className: `ac-col-main ${c ? "is-split" : ""}`, children: [
-      m.run ? /* @__PURE__ */ e(
-        ee,
+    /* @__PURE__ */ a("main", { className: `ac-col-main ${i ? "is-split" : ""}`, children: [
+      h.run ? /* @__PURE__ */ e(
+        ae,
         {
-          run: m.run,
-          events: m.events,
-          checkpoints: m.checkpoints,
+          run: h.run,
+          events: h.events,
+          checkpoints: h.checkpoints,
           onRefresh: () => {
-            m.refresh(), s.refresh();
+            h.refresh(), c.refresh();
           },
           onOpenDiff: () => {
             N("diff"), A("diff");
@@ -1245,22 +1273,22 @@ function ye() {
           }
         )
       ] }),
-      c && T.run && /* @__PURE__ */ a("div", { className: "ac-split-pane", children: [
+      i && W.run && /* @__PURE__ */ a("div", { className: "ac-split-pane", children: [
         /* @__PURE__ */ a("div", { className: "ac-split-bar", children: [
           /* @__PURE__ */ a("span", { children: [
             "Split comparison: ",
-            T.run.title
+            W.run.title
           ] }),
-          /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: () => i(""), children: "Close split" })
+          /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: () => s(""), children: "Close split" })
         ] }),
         /* @__PURE__ */ e(
-          ee,
+          ae,
           {
-            run: T.run,
-            events: T.events,
-            checkpoints: T.checkpoints,
+            run: W.run,
+            events: W.events,
+            checkpoints: W.checkpoints,
             onRefresh: () => {
-              T.refresh(), s.refresh();
+              W.refresh(), c.refresh();
             }
           }
         )
@@ -1273,12 +1301,12 @@ function ye() {
           {
             type: "button",
             role: "tab",
-            "aria-selected": f === "diff",
-            className: `ac-tab ${f === "diff" ? "is-active" : ""}`,
+            "aria-selected": b === "diff",
+            className: `ac-tab ${b === "diff" ? "is-active" : ""}`,
             onClick: () => N("diff"),
             children: [
               "Diff",
-              m.run ? ` (${m.run.changed_files})` : ""
+              h.run ? ` (${h.run.changed_files})` : ""
             ]
           }
         ),
@@ -1287,12 +1315,12 @@ function ye() {
           {
             type: "button",
             role: "tab",
-            "aria-selected": f === "inbox",
-            className: `ac-tab ${f === "inbox" ? "is-active" : ""}`,
+            "aria-selected": b === "inbox",
+            className: `ac-tab ${b === "inbox" ? "is-active" : ""}`,
             onClick: () => N("inbox"),
             children: [
               "Inbox",
-              p > 0 ? ` (${p})` : ""
+              d > 0 ? ` (${d})` : ""
             ]
           }
         ),
@@ -1301,70 +1329,70 @@ function ye() {
           {
             type: "button",
             role: "tab",
-            "aria-selected": f === "terminal",
-            className: `ac-tab ${f === "terminal" ? "is-active" : ""}`,
+            "aria-selected": b === "terminal",
+            className: `ac-tab ${b === "terminal" ? "is-active" : ""}`,
             onClick: () => N("terminal"),
             children: "Terminal"
           }
         )
       ] }),
       /* @__PURE__ */ a("div", { className: "ac-right-body", children: [
-        f === "diff" && m.run && /* @__PURE__ */ e(
-          ve,
+        b === "diff" && h.run && /* @__PURE__ */ e(
+          ye,
           {
-            run: m.run,
-            diff: m.diff,
+            run: h.run,
+            diff: h.diff,
             onRefresh: () => {
-              m.refresh();
+              h.refresh();
             },
             onCommentsSent: () => {
-              m.refresh(), s.refresh();
+              h.refresh(), c.refresh();
             }
           }
         ),
-        f === "diff" && !m.run && /* @__PURE__ */ e("div", { className: "ac-empty", children: "Select or start a run to inspect live file diffs." }),
-        f === "inbox" && /* @__PURE__ */ e(
+        b === "diff" && !h.run && /* @__PURE__ */ e("div", { className: "ac-empty", children: "Select or start a run to inspect live file diffs." }),
+        b === "inbox" && /* @__PURE__ */ e(
           de,
           {
-            approvals: g,
-            runs: v,
+            approvals: v,
+            runs: f,
             onRefresh: () => {
-              y.refresh(), s.refresh(), m.refresh();
+              y.refresh(), c.refresh(), h.refresh();
             },
             onSelectRun: (l) => J(l, !1)
           }
         ),
-        f === "terminal" && /* @__PURE__ */ e(
+        b === "terminal" && /* @__PURE__ */ e(
           he,
           {
-            workspaceId: m.run?.workspace_id ?? o[0]?.id ?? "",
-            terminalEnabled: S,
-            events: m.events
+            workspaceId: h.run?.workspace_id ?? o[0]?.id ?? "",
+            terminalEnabled: $,
+            events: h.events
           }
         )
       ] })
     ] }),
-    $ !== null && /* @__PURE__ */ e(
+    S !== null && /* @__PURE__ */ e(
       pe,
       {
         workspaces: o,
-        engines: C,
-        defaultWorkspaceId: $ || o[0]?.id,
+        engines: k,
+        defaultWorkspaceId: S || o[0]?.id,
         onClose: () => _(null),
         onCreate: q
       }
     )
   ] });
 }
-const ae = "aiui-code-plugin-styles";
+const ie = "aiui-code-plugin-styles";
 function ge() {
-  if (typeof document > "u" || document.getElementById(ae)) return;
+  if (typeof document > "u" || document.getElementById(ie)) return;
   const t = document.createElement("link");
-  t.id = ae, t.rel = "stylesheet", t.href = "/_plugins/code/code.css", document.head.appendChild(t);
+  t.id = ie, t.rel = "stylesheet", t.href = "/_plugins/code/code.css", document.head.appendChild(t);
 }
 ge();
-re("code", ye);
-ne({
+re("code", ve);
+se({
   id: "code.new-run",
   title: "New coding agent run",
   group: "PraisonAI Code",
@@ -1372,7 +1400,7 @@ ne({
     window.dispatchEvent(new CustomEvent("aiui-code:new-run"));
   }
 });
-ne({
+se({
   id: "code.open-inbox",
   title: "Open coding Agent Inbox",
   group: "PraisonAI Code",
@@ -1381,5 +1409,5 @@ ne({
   }
 });
 export {
-  ye as default
+  ve as default
 };

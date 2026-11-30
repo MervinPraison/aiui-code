@@ -38,9 +38,9 @@ def enforce_bind_security(host: str, *, require_auth: bool = False) -> None:
         "true",
         "yes",
     }
-    if not (require_auth or (token and token_required)):
+    if not token or not (require_auth or token_required):
         raise SecurityError(
-            f"Refusing to bind aiui-code to non-loopback host {host!r} without auth. "
+            f"Refusing to bind aiui-code to non-loopback host {host!r} without GATEWAY_AUTH_TOKEN and auth enabled. "
             "Set GATEWAY_AUTH_TOKEN and AIUI_REQUIRE_TOKEN=1 (or pass --require-auth)."
         )
 

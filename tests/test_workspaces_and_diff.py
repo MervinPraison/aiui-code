@@ -80,3 +80,33 @@ async def test_non_git_workspace_degrades_safely(tmp_path: Path):
     diff = await GitDiffService().diff_summary(plain)
     assert diff["is_git"] is False
     assert diff["files"] == []
+
+
+@pytest.mark.asyncio
+async def test_diff_handles_nested_untracked_dirs_and_spaces_in_filenames(tmp_path: Path):
+    repo = tmp_path / "edge-repo"
+    _init_git_repo(repo)
+    spaced = repo / "my file.py"
+    spaced.write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-m", "add spaced"], cwd=repo, check=True, capture_output=True)
+
+    # Modify file with spaces AND add untracked file inside a brand-new directory
+    spaced.write_text("x = 2\ny = 3\n", encoding="utf-8")
+    nested = repo / "new_pkg" / "module.py"
+    nested.parent.mkdir(parents=True)
+    nested.write_text("def run():\n    return 42\n", encoding="utf-8")
+
+    diff_svc = GitDiffService()
+    summary = await diff_svc.diff_summary(repo)
+    by_path = {f["path"]: f for f in summary["files"]}
+    assert "my file.py" in by_path
+    assert "x = 2" in by_path["my file.py"]["patch"]
+    assert "new_pkg/module.py" in by_path
+    assert by_path["new_pkg/module.py"]["additions"] == 2
+    assert "+def run():" in by_path["new_pkg/module.py"]["patch"]
+
+    review = await diff_svc.openship_review(repo)
+    if review.get("available"):
+        assert review["branch"] == "main"
+        assert isinstance(review["changed_files"], int)

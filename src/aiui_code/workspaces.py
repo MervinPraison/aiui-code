@@ -141,7 +141,11 @@ class WorkspaceRegistry:
         self._save()
         return record
 
-    def remove(self, workspace_id: str) -> bool:
+    def remove(self, workspace_id: str, *, from_web: bool = False) -> bool:
+        if from_web and not self.allow_web_add:
+            raise SecurityError(
+                "Modifying workspaces via the web UI is disabled on non-loopback servers."
+            )
         if workspace_id not in self._workspaces:
             return False
         del self._workspaces[workspace_id]

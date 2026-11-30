@@ -102,7 +102,11 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
 
     async def delete_workspace(request: Request) -> JSONResponse:
         ws_id = request.path_params["ws_id"]
-        if not svc.workspaces.remove(ws_id):
+        try:
+            removed = svc.workspaces.remove(ws_id, from_web=True)
+        except SecurityError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=403)
+        if not removed:
             return JSONResponse({"error": "Workspace not found"}, status_code=404)
         return JSONResponse({"removed": True, "id": ws_id})
 
@@ -255,6 +259,7 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
                 rec.cwd,
                 title=str(body.get("title") or rec.title),
                 body=str(body.get("body") or ""),
+                confirm=bool(body.get("confirm", False)),
             )
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)

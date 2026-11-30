@@ -23,22 +23,42 @@ class DiffFileSummary:
 
 
 def _split_patches(unified: str) -> dict[str, str]:
-    """Split a multi-file `git diff` string into `{relative_path: file_patch}`."""
+    """Split a multi-file `git diff` string into `{relative_path: file_patch}` (handles spaces)."""
     patches: dict[str, str] = {}
     current_path = ""
     buf: list[str] = []
+
+    def _flush() -> None:
+        if current_path and buf:
+            patches[current_path] = "".join(buf)
+
     for line in unified.splitlines(keepends=True):
         if line.startswith("diff --git "):
-            if current_path and buf:
-                patches[current_path] = "".join(buf)
+            _flush()
             buf = [line]
-            parts = line.strip().split(" ")
-            b_part = parts[-1] if len(parts) >= 4 else ""
-            current_path = b_part[2:] if b_part.startswith("b/") else b_part
+            # Fallback path extraction; refined below when +++ b/ or --- a/ is seen.
+            raw = line[len("diff --git ") :].strip()
+            if " b/" in raw:
+                current_path = raw.rsplit(" b/", 1)[1].strip('"')
+            else:
+                parts = raw.split(" ")
+                b_part = parts[-1] if parts else ""
+                current_path = b_part[2:] if b_part.startswith("b/") else b_part
         else:
+            if line.startswith("+++ "):
+                raw_target = line[4:].rstrip("\r\n\t ")
+                if raw_target.startswith('"') and raw_target.endswith('"'):
+                    raw_target = raw_target[1:-1]
+                if raw_target.startswith("b/"):
+                    current_path = raw_target[2:]
+            elif line.startswith("--- ") and not current_path:
+                raw_src = line[4:].rstrip("\r\n\t ")
+                if raw_src.startswith('"') and raw_src.endswith('"'):
+                    raw_src = raw_src[1:-1]
+                if raw_src.startswith("a/"):
+                    current_path = raw_src[2:]
             buf.append(line)
-    if current_path and buf:
-        patches[current_path] = "".join(buf)
+    _flush()
     return patches
 
 
@@ -74,14 +94,14 @@ class GitDiffService:
             return {"is_git": False, "branch": "", "files": [], "additions": 0, "deletions": 0}
 
         _, br_out, _ = await run_argv(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=root)
-        _, status_out, _ = await run_argv(["git", "status", "--porcelain=v1"], cwd=root)
-        _, numstat_out, _ = await run_argv(["git", "diff", "HEAD", "--numstat"], cwd=root)
-        _, patch_out, _ = await run_argv(["git", "diff", "HEAD", "-U3"], cwd=root)
+        _, status_out, _ = await run_argv(["git", "-c", "core.quotePath=false", "status", "--porcelain=v1", "-uall"], cwd=root)
+        _, numstat_out, _ = await run_argv(["git", "-c", "core.quotePath=false", "diff", "HEAD", "--numstat"], cwd=root)
+        _, patch_out, _ = await run_argv(["git", "-c", "core.quotePath=false", "diff", "HEAD", "-U3"], cwd=root)
 
         # Fallback if repo has no HEAD commit yet.
         if not numstat_out and not patch_out:
-            _, numstat_out, _ = await run_argv(["git", "diff", "--numstat"], cwd=root)
-            _, patch_out, _ = await run_argv(["git", "diff", "-U3"], cwd=root)
+            _, numstat_out, _ = await run_argv(["git", "-c", "core.quotePath=false", "diff", "--numstat"], cwd=root)
+            _, patch_out, _ = await run_argv(["git", "-c", "core.quotePath=false", "diff", "-U3"], cwd=root)
 
         stats: dict[str, tuple[int, int]] = {}
         for line in numstat_out.splitlines():
@@ -142,7 +162,7 @@ class GitDiffService:
         return {"committed": True, "sha": sha_out.strip(), "output": out.strip()}
 
     async def openship_review(self, cwd: Path | str) -> dict[str, Any]:
-        """Lazily invoke praisonai_code.ship.ui_service self-review when available."""
+        """Lazily invoke praisonai_code.ship.ui_service status + diff bundle review."""
         root = Path(cwd).expanduser().resolve()
 
         def _run() -> dict[str, Any]:
@@ -150,30 +170,46 @@ class GitDiffService:
                 from praisonai_code.ship import ui_service
             except Exception as exc:
                 return {"available": False, "error": f"praisonai-code OpenShip unavailable: {exc}"}
-            status = ui_service.get_repo_status(str(root))
-            bundle = ui_service.get_diff_bundle(str(root))
+            status = ui_service.get_repo_status(root)
+            bundle = ui_service.get_diff_bundle(root)
+            if isinstance(bundle, tuple) and len(bundle) >= 2:
+                base_ref, file_diffs = str(bundle[0] or ""), list(bundle[1] or [])
+            elif isinstance(bundle, list):
+                base_ref, file_diffs = "", bundle
+            else:
+                base_ref, file_diffs = "", []
             return {
                 "available": True,
                 "branch": getattr(status, "branch", ""),
+                "base_ref": base_ref,
                 "dirty": getattr(status, "dirty", False),
-                "changed_files": len(bundle) if isinstance(bundle, list) else 0,
+                "changed_files": len(file_diffs),
+                "files": [getattr(f, "path", str(f)) for f in file_diffs[:50]],
             }
 
         return await asyncio.to_thread(_run)
 
-    async def openship_draft_pr(self, cwd: Path | str, *, title: str, body: str = "") -> dict[str, Any]:
-        """Lazily create a draft PR via praisonai_code.ship.ui_service (never auto-merges)."""
+    async def openship_draft_pr(
+        self,
+        cwd: Path | str,
+        *,
+        title: str,
+        body: str = "",
+        confirm: bool = False,
+    ) -> dict[str, Any]:
+        """Lazily preview or create a draft PR via praisonai_code.ship.ui_service (never auto-merges)."""
         root = Path(cwd).expanduser().resolve()
         clean_title = (title or "").strip()
         if not clean_title:
             raise ValueError("Draft PR title is required")
+        message = f"{clean_title}\n\n{body.strip()}" if body.strip() else clean_title
 
         def _run() -> dict[str, Any]:
             try:
                 from praisonai_code.ship import ui_service
             except Exception as exc:
                 return {"available": False, "error": f"praisonai-code OpenShip unavailable: {exc}"}
-            res = ui_service.create_draft_pr(str(root), title=clean_title, body=body)
+            res = ui_service.create_draft_pr(root, message=message, confirm=confirm)
             return res if isinstance(res, dict) else {"result": str(res)}
 
         return await asyncio.to_thread(_run)

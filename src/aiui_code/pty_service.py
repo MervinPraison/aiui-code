@@ -1,17 +1,26 @@
-"""Opt-in interactive PTY terminal WebSocket service (disabled by default)."""
+"""Opt-in interactive PTY terminal WebSocket service (disabled by default, POSIX-safe)."""
 
 from __future__ import annotations
 
 import asyncio
-import fcntl
 import os
-import pty
 import signal
 import struct
-import termios
 from pathlib import Path
 
 from starlette.websockets import WebSocket, WebSocketDisconnect
+
+try:
+    import fcntl
+    import pty
+    import termios
+
+    _POSIX_PTY_AVAILABLE = True
+except ImportError:  # Windows
+    fcntl = None  # type: ignore[assignment]
+    pty = None  # type: ignore[assignment]
+    termios = None  # type: ignore[assignment]
+    _POSIX_PTY_AVAILABLE = False
 
 
 class PtySessionManager:
@@ -24,6 +33,9 @@ class PtySessionManager:
     async def attach(self, ws: WebSocket, *, cwd: Path) -> None:
         if not self.enabled:
             await ws.close(code=4403, reason="Interactive PTY terminal is disabled (start with --enable-terminal)")
+            return
+        if not _POSIX_PTY_AVAILABLE:
+            await ws.close(code=4501, reason="Interactive PTY terminal requires a POSIX OS")
             return
 
         await ws.accept()
@@ -77,21 +89,36 @@ class PtySessionManager:
             loop.remove_reader(master_fd)
             pump_task.cancel()
             try:
+                await pump_task
+            except (asyncio.CancelledError, Exception):
+                pass
+            try:
                 os.close(master_fd)
             except OSError:
                 pass
             self._terminate_pid(proc.pid)
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=2.0)
+            except (asyncio.TimeoutError, Exception):
+                try:
+                    proc.kill()
+                    await proc.wait()
+                except Exception:
+                    pass
             self._pids.discard(proc.pid)
 
     @staticmethod
     def _terminate_pid(pid: int) -> None:
-        try:
-            os.killpg(pid, signal.SIGTERM)
-        except OSError:
+        if hasattr(os, "killpg"):
             try:
-                os.kill(pid, signal.SIGTERM)
+                os.killpg(pid, signal.SIGTERM)
+                return
             except OSError:
                 pass
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
 
     async def shutdown(self) -> None:
         for pid in list(self._pids):

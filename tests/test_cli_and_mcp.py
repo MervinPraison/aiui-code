@@ -218,11 +218,14 @@ uvicorn.run(app, host="127.0.0.1", port={port}, log_level="warning")
         cfg = json.loads(r_cfg.output)
         assert cfg["mcpServers"]["aiui-code"]["command"] == "aiui-code"
 
-        # 5. Real stdio MCP JSON-RPC round-trip
+        # 5. Real stdio MCP JSON-RPC round-trip (single + batch array)
         mcp_requests = (
             json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}) + "\n"
             + json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n"
-            + json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "code_list_runs", "arguments": {}}}) + "\n"
+            + json.dumps([
+                {"jsonrpc": "2.0", "id": 2, "method": "ping"},
+                {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "code_list_runs", "arguments": {}}},
+            ]) + "\n"
         )
         mcp_proc = subprocess.run(
             [sys.executable, "-c", f"from aiui_code.client import CodeClient; from aiui_code.mcp_server import run_stdio_server; run_stdio_server(CodeClient({base_url!r}))"],
@@ -235,7 +238,9 @@ uvicorn.run(app, host="127.0.0.1", port={port}, log_level="warning")
         lines = [json.loads(ln) for ln in mcp_proc.stdout.strip().splitlines() if ln.strip()]
         assert len(lines) == 2
         assert lines[0]["result"]["serverInfo"]["name"] == "aiui-code"
-        runs_out = lines[1]["result"]["structuredContent"]["runs"]
+        batch_out = lines[1]
+        assert isinstance(batch_out, list) and len(batch_out) == 2
+        runs_out = batch_out[1]["result"]["structuredContent"]["runs"]
         assert any(r["id"] == run_id for r in runs_out)
     finally:
         proc.terminate()

@@ -543,7 +543,7 @@ async def _dispatch_service_tool(svc: Any, name: str, args: dict[str, Any]) -> A
         return rec.to_dict()
     if name == "code_remove_workspace":
         ws_id = str(args["workspace_id"])
-        if not svc.workspaces.remove(ws_id):
+        if not svc.workspaces.remove(ws_id, from_web=True):
             raise KeyError(f"Workspace not found: {ws_id!r}")
         return {"removed": True, "id": ws_id}
     if name == "code_list_files":
@@ -671,7 +671,7 @@ def run_stdio_server(client: CodeClient) -> None:
             stripped = line.strip()
             if not stripped:
                 continue
-            if stripped.startswith(b"{"):
+            if stripped.startswith((b"{", b"[")):
                 return json.loads(stripped.decode("utf-8")), False
             # Content-Length header framing (LSP / legacy MCP clients)
             headers: dict[str, str] = {}
@@ -708,6 +708,15 @@ def run_stdio_server(client: CodeClient) -> None:
                 continue
             if msg is None:
                 break
+            if isinstance(msg, list):
+                replies = []
+                for item in msg:
+                    r = await handler.handle_message(item)
+                    if r is not None:
+                        replies.append(r)
+                if replies:
+                    _write_message(replies, framed)  # type: ignore[arg-type]
+                continue
             reply = await handler.handle_message(msg)
             if reply is not None:
                 _write_message(reply, framed)

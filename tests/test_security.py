@@ -56,6 +56,9 @@ def test_bind_security_requires_auth_for_non_loopback(monkeypatch):
     enforce_bind_security("127.0.0.1")  # Loopback allowed without token
     with pytest.raises(SecurityError):
         enforce_bind_security("0.0.0.0")
+    # Passing require_auth=True without GATEWAY_AUTH_TOKEN must still fail closed
+    with pytest.raises(SecurityError):
+        enforce_bind_security("0.0.0.0", require_auth=True)
 
     monkeypatch.setenv("GATEWAY_AUTH_TOKEN", "secret-token")
     monkeypatch.setenv("AIUI_REQUIRE_TOKEN", "1")
@@ -71,9 +74,11 @@ def test_web_add_workspace_blocked_when_disabled(tmp_path: Path):
     rec = reg.add(repo, from_web=False)
     assert rec.name == "repo"
 
-    # Web add is rejected
+    # Web add and web remove are both rejected when disabled
     with pytest.raises(SecurityError):
         reg.add(repo, from_web=True)
+    with pytest.raises(SecurityError):
+        reg.remove(rec.id, from_web=True)
 
 
 def test_permissions_dir_is_outside_repo(tmp_path: Path):

@@ -13,8 +13,11 @@ export function TerminalPane({ workspaceId, terminalEnabled, events }: TerminalP
   const [cmd, setCmd] = useState('')
   const [connected, setConnected] = useState(false)
   const wsRef = useRef<WebSocket | null>(null)
+  const outputRef = useRef<HTMLPreElement | null>(null)
 
   useEffect(() => {
+    setPtyLog('')
+    setConnected(false)
     if (!terminalEnabled || !workspaceId) return
     let closed = false
     void codeApi
@@ -40,11 +43,22 @@ export function TerminalPane({ workspaceId, terminalEnabled, events }: TerminalP
     }
   }, [terminalEnabled, workspaceId])
 
+  useEffect(() => {
+    if (outputRef.current) {
+      outputRef.current.scrollTop = outputRef.current.scrollHeight
+    }
+  }, [ptyLog])
+
   const sendLine = (e: FormEvent) => {
     e.preventDefault()
     if (!wsRef.current || !connected) return
     wsRef.current.send(JSON.stringify({ type: 'input', data: `${cmd}\n` }))
     setCmd('')
+  }
+
+  const sendCtrlC = () => {
+    if (!wsRef.current || !connected) return
+    wsRef.current.send(JSON.stringify({ type: 'input', data: '\x03' }))
   }
 
   const commandEvents = events.filter((ev) => ev.type === 'tool.call' || ev.type === 'tool.result')
@@ -53,12 +67,36 @@ export function TerminalPane({ workspaceId, terminalEnabled, events }: TerminalP
     <div className="ac-terminal" data-testid="terminal-pane">
       <div className="ac-diff-toolbar">
         <strong>{terminalEnabled ? 'Interactive Workspace Terminal' : 'Command Output Log'}</strong>
-        <span className="ac-chip">{terminalEnabled ? (connected ? 'Connected' : 'Disconnected') : 'Read-only log'}</span>
+        <div className="ac-btn-row">
+          {terminalEnabled && (
+            <>
+              <button
+                type="button"
+                className="ac-btn ac-btn-xs"
+                disabled={!connected}
+                title="Send interrupt (Ctrl+C)"
+                onClick={sendCtrlC}
+              >
+                Ctrl+C
+              </button>
+              <button
+                type="button"
+                className="ac-btn ac-btn-xs"
+                onClick={() => setPtyLog('')}
+              >
+                Clear
+              </button>
+            </>
+          )}
+          <span className="ac-chip">{terminalEnabled ? (connected ? 'Connected' : 'Disconnected') : 'Read-only log'}</span>
+        </div>
       </div>
 
       {terminalEnabled ? (
         <>
-          <pre className="ac-term-output">{ptyLog || 'Shell ready. Type a command below.'}</pre>
+          <pre ref={outputRef} className="ac-term-output">
+            {ptyLog || 'Shell ready. Type a command below.'}
+          </pre>
           <form className="ac-composer" onSubmit={sendLine}>
             <input
               type="text"

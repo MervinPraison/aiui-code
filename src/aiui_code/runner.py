@@ -267,11 +267,13 @@ class LocalCodeRunner:
             flag.set()
         self.approvals.cancel_for_run(run_id)
         task = self._tasks.get(run_id)
-        if task is not None and not task.done():
+        was_running = task is not None and not task.done()
+        if was_running:
             task.cancel()
-        rec.status = "interrupted"
-        rec.updated_at = datetime.now(timezone.utc).isoformat()
-        self.events.publish(run_id, "run.interrupted", rec.to_dict())
+        if rec.status != "interrupted":
+            rec.status = "interrupted"
+            rec.updated_at = datetime.now(timezone.utc).isoformat()
+            self.events.publish(run_id, "run.interrupted", rec.to_dict())
         return {"interrupted": True, "run_id": run_id}
 
     def _launch_turn(self, rec: RunRecord, prompt: str) -> None:
@@ -335,9 +337,11 @@ class LocalCodeRunner:
             rec.updated_at = datetime.now(timezone.utc).isoformat()
             self.events.publish(rec.id, "run.completed", rec.to_dict())
         except asyncio.CancelledError:
-            rec.status = "interrupted"
-            rec.updated_at = datetime.now(timezone.utc).isoformat()
-            self.events.publish(rec.id, "run.interrupted", rec.to_dict())
+            if rec.status != "interrupted":
+                rec.status = "interrupted"
+                rec.updated_at = datetime.now(timezone.utc).isoformat()
+                self.events.publish(run_id := rec.id, "run.interrupted", rec.to_dict())
+                _ = run_id
         except Exception as exc:
             rec.status = "failed"
             rec.error = str(exc)
