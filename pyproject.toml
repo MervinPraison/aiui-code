@@ -8,12 +8,30 @@ version = "0.1.0"
 description = "Multi-agent coding workspace Web UI plugin for PraisonAIUI (aiui)"
 readme = "README.md"
 license = { text = "MIT" }
+authors = [{ name = "Mervin Praison" }]
+keywords = ["praisonai", "aiui", "praisonaiui", "coding-agent", "worktree", "diff-review", "plugin"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: User Interfaces",
+]
 requires-python = ">=3.10"
 dependencies = [
     "aiui>=0.3.197",
     "starlette>=0.37",
     "typer>=0.9",
 ]
+
+[project.urls]
+Homepage = "https://github.com/MervinPraison/aiui-code"
+Repository = "https://github.com/MervinPraison/aiui-code"
+Documentation = "https://github.com/MervinPraison/PraisonAIUI/blob/main/docs/features/plugins.md"
+Issues = "https://github.com/MervinPraison/aiui-code/issues"
 
 [project.optional-dependencies]
 code = [
@@ -34,6 +52,17 @@ aiui-code = "aiui_code.server:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/aiui_code"]
+core-metadata-version = "2.4"
+
+[tool.hatch.build.targets.sdist]
+core-metadata-version = "2.4"
+include = [
+    "/src",
+    "/tests",
+    "/README.md",
+    "/LICENSE",
+    "/pyproject.toml",
+]
 
 [tool.ruff]
 line-length = 100
