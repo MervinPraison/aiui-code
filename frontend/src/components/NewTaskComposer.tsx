@@ -59,12 +59,16 @@ export function NewTaskComposer({
   const [err, setErr] = useState('')
 
   useEffect(() => {
-    if (defaultWorkspaceId && workspaces.some((w) => w.id === defaultWorkspaceId)) {
+    if (defaultWorkspaceId) {
       setWorkspaceId(defaultWorkspaceId)
-    } else if (!workspaceId && workspaces.length > 0) {
+    }
+  }, [defaultWorkspaceId])
+
+  useEffect(() => {
+    if (!workspaceId && workspaces.length > 0) {
       setWorkspaceId(workspaces[0].id)
     }
-  }, [defaultWorkspaceId, workspaceId, workspaces])
+  }, [workspaceId, workspaces])
 
   useEffect(() => {
     if (!workspaceId) {

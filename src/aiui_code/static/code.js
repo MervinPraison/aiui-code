@@ -398,8 +398,10 @@ function be({
 }) {
   const [m, h] = p(r || t[0]?.id || ""), [w, v] = p(i.find((n) => n.available)?.id || "praisonai"), [y, k] = p("safe"), [d, A] = p(!0), [S, L] = p(""), [s, $] = p(!1), [_, c] = p(!1), [N, x] = p([]), [M, C] = p(""), [b, R] = p(""), [g, U] = p(!1), [O, E] = p("");
   J(() => {
-    r && t.some((n) => n.id === r) ? h(r) : !m && t.length > 0 && h(t[0].id);
-  }, [r, m, t]), J(() => {
+    r && h(r);
+  }, [r]), J(() => {
+    !m && t.length > 0 && h(t[0].id);
+  }, [m, t]), J(() => {
     if (!m) {
       x([]);
       return;
