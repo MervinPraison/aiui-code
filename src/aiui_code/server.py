@@ -111,6 +111,9 @@ def build_cli(code_plugin: CodePlugin | None = None):
             mark = "✓" if eng["available"] else "✗"
             typer.echo(f"{mark} {eng['id']:<12} {eng['label']}")
 
+    from aiui_code.cli_control import attach_control_commands
+
+    attach_control_commands(cli)
     return cli
 
 

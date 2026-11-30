@@ -334,6 +334,48 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
             return
         await svc.pty.attach(ws, cwd=Path(rec.path))
 
+    async def post_ui_control(request: Request) -> JSONResponse:
+        from aiui_code.mcp_server import validate_ui_control_payload
+
+        body = await _json_body(request)
+        try:
+            clean = validate_ui_control_payload(body)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        ev = svc.events.publish("_ui", "ui.control", clean)
+        return JSONResponse({"dispatched": True, "control": clean, "event": ev})
+
+    mcp_handler = None
+
+    async def post_mcp(request: Request) -> JSONResponse:
+        nonlocal mcp_handler
+        from starlette.responses import Response
+
+        from aiui_code.mcp_server import CodeMcpHandler
+
+        if mcp_handler is None:
+            mcp_handler = CodeMcpHandler.from_services(svc)
+        try:
+            raw = await request.json()
+        except ValueError:
+            return JSONResponse(
+                {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}},
+                status_code=400,
+            )
+        if isinstance(raw, list):
+            replies = []
+            for item in raw:
+                res = await mcp_handler.handle_message(item)
+                if res is not None:
+                    replies.append(res)
+            if not replies:
+                return Response(status_code=202)
+            return JSONResponse(replies)
+        res = await mcp_handler.handle_message(raw)
+        if res is None:
+            return Response(status_code=202)
+        return JSONResponse(res)
+
     return [
         Route("/health", health, methods=["GET"]),
         Route("/engines", list_engines, methods=["GET"]),
@@ -357,6 +399,8 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
         Route("/runs/{run_id}/checkpoints/{cp_id}/restore", restore_checkpoint, methods=["POST"]),
         Route("/approvals", list_approvals, methods=["GET"]),
         Route("/approvals/{approval_id}/resolve", resolve_approval, methods=["POST"]),
+        Route("/ui/control", post_ui_control, methods=["POST"]),
+        Route("/mcp", post_mcp, methods=["POST"]),
         WebSocketRoute("/ws/runs/{run_id}", ws_run_events),
         WebSocketRoute("/ws/events", ws_global_events),
         WebSocketRoute("/ws/pty/{workspace_id}", ws_pty),

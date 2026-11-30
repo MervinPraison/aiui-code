@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { notifications, notify, useLiveData } from '@aiui/sdk'
 import { codeApi } from './api'
 import { InboxDrawer } from './components/InboxDrawer'
@@ -106,7 +106,19 @@ export function CodeWorkspacePage() {
     }
   }, [activeRunId, runs])
 
-  // Global WS feed: syncs approval requests into @aiui/sdk notifications and live lists.
+  // Keep latest refresh functions in a ref so the global WS opens once and never drops frames.
+  const refreshersRef = useRef({
+    workspaces: wsData.refresh,
+    runs: runsData.refresh,
+    approvals: approvalsData.refresh,
+  })
+  refreshersRef.current = {
+    workspaces: wsData.refresh,
+    runs: runsData.refresh,
+    approvals: approvalsData.refresh,
+  }
+
+  // Global WS feed: syncs approval requests, live runs, and CLI/MCP ui.control commands.
   useEffect(() => {
     let closed = false
     let sock: WebSocket | null = null
@@ -129,11 +141,35 @@ export function CodeWorkspacePage() {
                 type: 'warning',
                 category: 'code-approval',
               })
-              void approvalsData.refresh()
+              void refreshersRef.current.approvals()
             } else if (ev.type === 'approval.resolved') {
-              void approvalsData.refresh()
+              void refreshersRef.current.approvals()
+            } else if (ev.type === 'ui.control') {
+              const p = ev.payload
+              if (typeof p.run_id === 'string' && p.run_id) {
+                setActiveRunId(p.run_id)
+                setMobileTab('thread')
+              }
+              if (p.clear_split === true) {
+                setSplitRunId('')
+              } else if (typeof p.split_run_id === 'string' && p.split_run_id) {
+                setSplitRunId(p.split_run_id)
+              }
+              if (p.tab === 'diff' || p.tab === 'inbox' || p.tab === 'terminal') {
+                setRightTab(p.tab)
+                if (p.tab === 'diff' || p.tab === 'inbox') setMobileTab(p.tab)
+              }
+              if (p.open_new_run === true) {
+                const wsTarget = typeof p.workspace_id === 'string' && p.workspace_id ? p.workspace_id : ''
+                setNewRunWsId(wsTarget)
+              }
+              if (p.refresh === true || p.run_id || p.split_run_id) {
+                void refreshersRef.current.workspaces()
+                void refreshersRef.current.runs()
+                void refreshersRef.current.approvals()
+              }
             } else if (ev.type.startsWith('run.') || ev.type === 'diff.updated') {
-              void runsData.refresh()
+              void refreshersRef.current.runs()
             }
           } catch {
             // Ignore malformed frame.
@@ -145,7 +181,7 @@ export function CodeWorkspacePage() {
       closed = true
       sock?.close()
     }
-  }, [approvalsData, runsData])
+  }, [])
 
   // Command palette bridge events
   useEffect(() => {

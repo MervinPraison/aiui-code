@@ -34,6 +34,39 @@ List detected engines:
 aiui code engines
 ```
 
+## Full CLI Parity (Control the Live Dashboard)
+
+Every dashboard action is available via `aiui code ...` or `aiui-code ...` (supports `--url`, `--token`, and `--json`):
+
+```bash
+aiui code status
+aiui code workspaces list
+aiui code workspaces add /path/to/another/repo
+aiui code runs start <ws_id> "Add unit tests for auth" --engine praisonai --mode safe --focus
+aiui code runs watch <run_id>
+aiui code runs steer <run_id> "Use pytest fixtures instead"
+aiui code runs message <run_id> "Address review" --comment "app.py:12:Handle None input"
+aiui code diff <run_id> --patch
+aiui code commit <run_id> -m "feat: add auth tests"
+aiui code merge <run_id>
+aiui code approvals list --status pending
+aiui code approvals approve <approval_id>
+aiui code ui --run <run_id> --tab diff          # Live-control the open browser dashboard
+```
+
+## MCP Server (Let Any Agent Control the Dashboard)
+
+`aiui-code` exposes **23 MCP tools** and **4 live resources** (`code://status`, `code://workspaces`, `code://runs`, `code://approvals`) over **both** transports:
+
+1. **Stdio MCP** (`aiui code mcp` / `aiui-code mcp`) — for Antigravity, Claude Desktop, Claude Code, Cursor, Codex:
+   ```bash
+   aiui code mcp-config --transport stdio
+   ```
+2. **Embedded HTTP MCP** (`POST http://127.0.0.1:8766/api/plugins/code/mcp`) — mounted directly on the running dashboard behind PraisonAIUI's auth/origin guards:
+   ```bash
+   aiui code mcp-config --transport http
+   ```
+
 ## Development
 
 ```bash
