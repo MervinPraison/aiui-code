@@ -102,3 +102,60 @@ async def test_concurrent_runs_write_isolated_worktrees_and_handle_approvals(tmp
     assert [e["seq"] for e in hist] == sorted(e["seq"] for e in hist)
 
     await svc.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_plan_mode_readonly_tools_and_upgrade_to_safe(tmp_path: Path):
+    from aiui_code.approvals import WebApprovalBackend
+    from aiui_code.security import SecurityError
+
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    svc = CodeServiceContainer(state_dir=tmp_path / "state")
+    ws = svc.workspaces.add(repo)
+
+    run = await svc.runner.start_run(
+        workspace_id=ws.id,
+        prompt="Draft an architecture plan",
+        engine="mock",
+        mode="plan",
+        use_worktree=False,
+    )
+    for _ in range(50):
+        if svc.runner.get_run(run.id).status == "completed":
+            break
+        await asyncio.sleep(0.02)
+
+    backend = WebApprovalBackend(
+        svc.approvals,
+        run_id=run.id,
+        workspace_id=ws.id,
+        project_dir=ws.path,
+        loop=asyncio.get_running_loop(),
+    )
+    plan_tools = {fn.__name__: fn for fn in svc.runner._build_workspace_tools(run, backend)}
+    assert "read_workspace_file" in plan_tools
+    assert "list_workspace_files" in plan_tools
+    assert "write_workspace_file" not in plan_tools
+
+    # Path traversal blocked inside workspace tool
+    with pytest.raises(SecurityError):
+        plan_tools["read_workspace_file"]("../outside.txt")
+
+    # Approve Plan & Execute transitions run from plan -> safe mode
+    updated = await svc.runner.send_message(
+        run.id,
+        "Plan approved [WRITE:hello.txt=implemented]",
+        mode="safe",
+    )
+    assert updated.mode == "safe"
+    for _ in range(50):
+        if svc.runner.get_run(run.id).status == "completed" and (repo / "hello.txt").read_text(encoding="utf-8").strip() == "implemented":
+            break
+        await asyncio.sleep(0.02)
+    assert (repo / "hello.txt").read_text(encoding="utf-8").strip() == "implemented"
+
+    safe_tools = {fn.__name__: fn for fn in svc.runner._build_workspace_tools(updated, backend)}
+    assert "write_workspace_file" in safe_tools
+
+    await svc.shutdown()

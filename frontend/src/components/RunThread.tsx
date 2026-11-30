@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { Markdown, notify } from '@aiui/sdk'
 import { codeApi } from '../api'
 import type { CheckpointItem, RunEvent, RunRecord } from '../types'
@@ -14,6 +14,24 @@ interface RunThreadProps {
 export function RunThread({ run, events, checkpoints, onRefresh, onOpenDiff }: RunThreadProps) {
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
+
+  // Accumulate live streaming tokens arriving after the latest completed message.
+  const streamingText = useMemo(() => {
+    let lastCompletedIdx = -1
+    for (let i = events.length - 1; i >= 0; i--) {
+      if (events[i].type === 'message.completed') {
+        lastCompletedIdx = i
+        break
+      }
+    }
+    const chunks: string[] = []
+    for (let i = lastCompletedIdx + 1; i < events.length; i++) {
+      if (events[i].type === 'message.delta') {
+        chunks.push(String(events[i].payload.text || ''))
+      }
+    }
+    return chunks.join('')
+  }, [events])
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -32,6 +50,29 @@ export function RunThread({ run, events, checkpoints, onRefresh, onOpenDiff }: R
       notify('Failed to send', { description: String(err), type: 'error' })
     } finally {
       setBusy(false)
+    }
+  }
+
+  const handleApprovePlan = async () => {
+    setBusy(true)
+    try {
+      await codeApi.sendMessage(run.id, 'Plan approved — implement the approved plan now.', [], 'safe')
+      notify('Plan approved', { description: 'Switched run to safe execution mode' })
+      onRefresh()
+    } catch (err) {
+      notify('Execution failed to start', { description: String(err), type: 'error' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleCopyCli = async () => {
+    const cmd = `cd ${JSON.stringify(run.cwd)} && praisonai code --session ${run.session_id}`
+    try {
+      await navigator.clipboard.writeText(cmd)
+      notify('CLI attach command copied', { description: cmd })
+    } catch {
+      notify('CLI attach command', { description: cmd })
     }
   }
 
@@ -58,14 +99,23 @@ export function RunThread({ run, events, checkpoints, onRefresh, onOpenDiff }: R
   return (
     <div className="ac-thread" data-testid={`run-thread-${run.id}`}>
       <header className="ac-thread-head">
-        <div className="ac-thread-title">
+        <div className="ac-thread-title" title={run.cwd}>
           <span className={`ac-dot ac-dot-${run.status}`} aria-hidden="true" />
           <h3>{run.title}</h3>
           <span className="ac-chip">{run.engine}</span>
           {run.branch && <span className="ac-chip">{run.branch}</span>}
           <span className="ac-chip">{run.mode}</span>
+          {run.is_worktree && <span className="ac-chip">worktree</span>}
         </div>
         <div className="ac-btn-row">
+          <button
+            type="button"
+            className="ac-btn ac-btn-xs"
+            title="Copy terminal attach command for this run"
+            onClick={() => void handleCopyCli()}
+          >
+            Copy CLI
+          </button>
           {onOpenDiff && (
             <button type="button" className="ac-btn ac-btn-xs" onClick={onOpenDiff}>
               Diff ({run.changed_files})
@@ -148,6 +198,27 @@ export function RunThread({ run, events, checkpoints, onRefresh, onOpenDiff }: R
           }
           return null
         })}
+
+        {streamingText && (
+          <div className="ac-msg ac-msg-assistant ac-msg-streaming" data-testid="streaming-message">
+            <div className="ac-msg-label">{run.engine} · streaming…</div>
+            <Markdown>{streamingText}</Markdown>
+          </div>
+        )}
+
+        {run.mode === 'plan' && run.status === 'completed' && (
+          <div className="ac-plan-banner" data-testid="plan-approve-banner">
+            <span>Plan ready for review.</span>
+            <button
+              type="button"
+              className="ac-btn ac-btn-primary ac-btn-xs"
+              disabled={busy}
+              onClick={() => void handleApprovePlan()}
+            >
+              Approve Plan &amp; Execute
+            </button>
+          </div>
+        )}
       </div>
 
       <form className="ac-composer" onSubmit={(e) => void handleSubmit(e)}>

@@ -19,6 +19,7 @@ export function DiffReviewPane({ run, diff, onRefresh, onCommentsSent }: DiffRev
   const [draftBody, setDraftBody] = useState('')
   const [extraNote, setExtraNote] = useState('')
   const [commitMsg, setCommitMsg] = useState('')
+  const [openshipOutput, setOpenshipOutput] = useState<{ kind: string; data: Record<string, unknown> } | null>(null)
   const [busy, setBusy] = useState(false)
 
   const files = diff?.files ?? []
@@ -117,6 +118,7 @@ export function DiffReviewPane({ run, diff, onRefresh, onCommentsSent }: DiffRev
     setBusy(true)
     try {
       const res = await codeApi.openshipReview(run.id)
+      setOpenshipOutput({ kind: 'Self-Review', data: res })
       notify('OpenShip Self-Review', {
         description: res.available ? `Branch ${String(res.branch || run.branch)} checked` : String(res.error || 'Unavailable'),
       })
@@ -131,6 +133,7 @@ export function DiffReviewPane({ run, diff, onRefresh, onCommentsSent }: DiffRev
     setBusy(true)
     try {
       const res = await codeApi.openshipDraftPr(run.id, run.title)
+      setOpenshipOutput({ kind: 'Draft PR', data: res })
       notify('OpenShip Draft PR', {
         description: String(res.url || res.error || res.result || 'Draft PR requested'),
       })
@@ -273,35 +276,105 @@ export function DiffReviewPane({ run, diff, onRefresh, onCommentsSent }: DiffRev
               </div>
             ) : (
               <div className="ac-split-table">
-                {splitRows.map((row, idx) => (
-                  <div key={idx} className="ac-split-row">
-                    <div
-                      className={`ac-split-cell ac-line-${row.left?.kind ?? 'empty'}`}
-                      onClick={() => {
-                        if (row.left && row.left.kind !== 'hunk' && activeFile && row.left.oldLine) {
-                          setDraftTarget({ path: activeFile.path, line: row.left.oldLine, side: 'old' })
-                        }
-                      }}
-                    >
-                      <span className="ac-ln">{row.left?.oldLine ?? ''}</span>
-                      <span className="ac-code-text">{row.left?.text ?? ''}</span>
+                {splitRows.map((row, idx) => {
+                  const leftLine = row.left?.oldLine ?? null
+                  const rightLine = row.right?.newLine ?? null
+                  const rowComments = comments.filter(
+                    (c) =>
+                      c.path === activeFile?.path &&
+                      ((c.side === 'old' && leftLine !== null && c.line === leftLine) ||
+                        (c.side === 'new' && rightLine !== null && c.line === rightLine)),
+                  )
+                  const showDraft =
+                    Boolean(draftTarget && activeFile && draftTarget.path === activeFile.path) &&
+                    ((draftTarget?.side === 'old' && leftLine !== null && draftTarget.line === leftLine) ||
+                      (draftTarget?.side === 'new' && rightLine !== null && draftTarget.line === rightLine))
+
+                  return (
+                    <div key={idx}>
+                      <div className="ac-split-row">
+                        <div
+                          className={`ac-split-cell ac-line-${row.left?.kind ?? 'empty'}`}
+                          onClick={() => {
+                            if (row.left && row.left.kind !== 'hunk' && activeFile && row.left.oldLine) {
+                              setDraftTarget({ path: activeFile.path, line: row.left.oldLine, side: 'old' })
+                            }
+                          }}
+                        >
+                          <span className="ac-ln">{row.left?.oldLine ?? ''}</span>
+                          <span className="ac-code-text">{row.left?.text ?? ''}</span>
+                        </div>
+                        <div
+                          className={`ac-split-cell ac-line-${row.right?.kind ?? 'empty'}`}
+                          onClick={() => {
+                            if (row.right && row.right.kind !== 'hunk' && activeFile && row.right.newLine) {
+                              setDraftTarget({ path: activeFile.path, line: row.right.newLine, side: 'new' })
+                            }
+                          }}
+                        >
+                          <span className="ac-ln">{row.right?.newLine ?? ''}</span>
+                          <span className="ac-code-text">{row.right?.text ?? ''}</span>
+                        </div>
+                      </div>
+                      {rowComments.map((c) => (
+                        <div key={c.id} className="ac-inline-comment">
+                          <span>
+                            [{c.side}:{c.line}] {c.body}
+                          </span>
+                          <button
+                            type="button"
+                            className="ac-btn ac-btn-xs"
+                            aria-label="Remove comment"
+                            onClick={() => setComments((prev) => prev.filter((x) => x.id !== c.id))}
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      ))}
+                      {showDraft && draftTarget && activeFile && (
+                        <div className="ac-comment-box">
+                          <input
+                            type="text"
+                            className="ac-input"
+                            placeholder={`Comment on ${activeFile.path}:${draftTarget.line} (${draftTarget.side})...`}
+                            value={draftBody}
+                            autoFocus
+                            onChange={(e) => setDraftBody(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault()
+                                addDraftComment()
+                              } else if (e.key === 'Escape') {
+                                setDraftTarget(null)
+                              }
+                            }}
+                          />
+                          <button type="button" className="ac-btn ac-btn-primary ac-btn-xs" onClick={addDraftComment}>
+                            Add comment
+                          </button>
+                          <button type="button" className="ac-btn ac-btn-xs" onClick={() => setDraftTarget(null)}>
+                            Cancel
+                          </button>
+                        </div>
+                      )}
                     </div>
-                    <div
-                      className={`ac-split-cell ac-line-${row.right?.kind ?? 'empty'}`}
-                      onClick={() => {
-                        if (row.right && row.right.kind !== 'hunk' && activeFile && row.right.newLine) {
-                          setDraftTarget({ path: activeFile.path, line: row.right.newLine, side: 'new' })
-                        }
-                      }}
-                    >
-                      <span className="ac-ln">{row.right?.newLine ?? ''}</span>
-                      <span className="ac-code-text">{row.right?.text ?? ''}</span>
-                    </div>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {openshipOutput && (
+        <div className="ac-openship-result" data-testid="openship-result">
+          <div className="ac-approval-head">
+            <strong>OpenShip {openshipOutput.kind}</strong>
+            <button type="button" className="ac-btn ac-btn-xs" onClick={() => setOpenshipOutput(null)}>
+              Dismiss
+            </button>
+          </div>
+          <pre className="ac-pre">{JSON.stringify(openshipOutput.data, null, 2)}</pre>
         </div>
       )}
 

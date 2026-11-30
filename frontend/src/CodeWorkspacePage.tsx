@@ -89,7 +89,9 @@ export function CodeWorkspacePage() {
   const runs = runsData.data?.runs ?? []
   const engines = enginesData.data?.engines ?? []
   const approvals: PendingApproval[] = approvalsData.data?.approvals ?? []
-  const pendingCount = approvals.filter((a) => a.status === 'pending').length
+  const pendingCount =
+    approvals.filter((a) => a.status === 'pending').length +
+    runs.filter((r) => (r.mode === 'plan' && r.status === 'completed') || r.status === 'failed').length
   const terminalEnabled = healthData.data?.terminal_enabled ?? false
 
   const [activeRunId, setActiveRunId] = useState('')
@@ -192,6 +194,11 @@ export function CodeWorkspacePage() {
     await wsData.refresh()
   }
 
+  const handleRemoveWorkspace = async (workspaceId: string) => {
+    await codeApi.removeWorkspace(workspaceId)
+    await wsData.refresh()
+  }
+
   return (
     <div className={`ac-shell ac-mobile-${mobileTab}`} data-testid="aiui-code-workspace">
       <nav className="ac-mobile-tabs" aria-label="Workspace sections">
@@ -221,6 +228,7 @@ export function CodeWorkspacePage() {
           onSelectRun={handleSelectRun}
           onNewRun={(wsId) => setNewRunWsId(wsId ?? workspaces[0]?.id ?? '')}
           onAddWorkspace={handleAddWorkspace}
+          onRemoveWorkspace={handleRemoveWorkspace}
           onOpenInbox={() => {
             setRightTab('inbox')
             setMobileTab('inbox')
@@ -330,7 +338,12 @@ export function CodeWorkspacePage() {
           {rightTab === 'inbox' && (
             <InboxDrawer
               approvals={approvals}
-              onRefresh={() => void approvalsData.refresh()}
+              runs={runs}
+              onRefresh={() => {
+                void approvalsData.refresh()
+                void runsData.refresh()
+                void primary.refresh()
+              }}
               onSelectRun={(id) => handleSelectRun(id, false)}
             />
           )}

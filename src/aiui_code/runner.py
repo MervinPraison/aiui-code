@@ -215,10 +215,15 @@ class LocalCodeRunner:
         text: str,
         *,
         line_comments: list[dict[str, Any]] | None = None,
+        mode: str | None = None,
     ) -> RunRecord:
         rec = self._runs.get(run_id)
         if rec is None:
             raise KeyError(f"Unknown run: {run_id!r}")
+        if mode is not None:
+            if mode not in {"safe", "plan", "auto"}:
+                raise ValueError(f"Unsupported mode: {mode!r}")
+            rec.mode = mode
         prompt = format_line_comments_prompt(text, line_comments)
         if not prompt:
             raise ValueError("Message text or inline comments required")
@@ -305,20 +310,23 @@ class LocalCodeRunner:
             elif rec.engine in {"claude-code", "codex-cli", "gemini-cli", "grok-cli"}:
                 reply = await self._run_cli_backend(rec, prompt, cancel)
             else:
-                reply = await self._run_praisonai_engine(rec, prompt, agent_name, cancel)
+                reply = await self._run_praisonai_engine(rec, prompt, agent_name, cancel, approval_backend)
 
             if cancel.is_set():
                 return
 
-            # Drain any mid-flight steering messages cleanly.
+            # Drain any mid-flight steering messages cleanly using the run's actual engine.
             while rec.steering_queue and not cancel.is_set():
                 steer_msg = rec.steering_queue.pop(0)
                 self.events.publish(rec.id, "step.thinking", {"text": f"Applying steering: {steer_msg}"})
                 if rec.engine == "mock":
                     reply += f"\n\n[Steered]: {steer_msg}"
                     self.events.publish(rec.id, "message.delta", {"text": f"\n\n[Steered]: {steer_msg}"})
+                elif rec.engine in {"claude-code", "codex-cli", "gemini-cli", "grok-cli"}:
+                    follow = await self._run_cli_backend(rec, steer_msg, cancel)
+                    reply = follow
                 else:
-                    follow = await self._run_praisonai_engine(rec, steer_msg, agent_name, cancel)
+                    follow = await self._run_praisonai_engine(rec, steer_msg, agent_name, cancel, approval_backend)
                     reply = follow
 
             self.events.publish(rec.id, "message.completed", {"text": reply})
@@ -424,34 +432,124 @@ class LocalCodeRunner:
                 self.events.publish(rec.id, "message.delta", {"text": content})
         return "".join(chunks)
 
+    def _build_workspace_tools(
+        self,
+        rec: RunRecord,
+        approval_backend: WebApprovalBackend,
+    ) -> list[Any]:
+        """Build safe, workspace-contained file tools for the native PraisonAI Agent."""
+        from types import SimpleNamespace
+
+        from aiui_code.security import resolve_within_root
+
+        root = rec.cwd
+
+        def list_workspace_files(rel_dir: str = ".") -> str:
+            """List files and subdirectories inside the active workspace or worktree."""
+            target = resolve_within_root(root, rel_dir or ".")
+            if not target.is_dir():
+                return f"Not a directory: {rel_dir}"
+            entries: list[str] = []
+            for child in sorted(target.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
+                if child.name in {".git", "node_modules", "__pycache__", ".venv"}:
+                    continue
+                entries.append(f"{child.name}/" if child.is_dir() else child.name)
+                if len(entries) >= 200:
+                    break
+            self.events.publish(rec.id, "tool.call", {"tool": "list_workspace_files", "arguments": {"rel_dir": rel_dir}})
+            out = "\n".join(entries) or "(empty directory)"
+            self.events.publish(rec.id, "tool.result", {"tool": "list_workspace_files", "output": f"{len(entries)} entries"})
+            return out
+
+        def read_workspace_file(path: str, max_chars: int = 16000) -> str:
+            """Read a UTF-8 text file contained within the active workspace or worktree."""
+            target = resolve_within_root(root, path)
+            if not target.is_file():
+                return f"File not found: {path}"
+            self.events.publish(rec.id, "tool.call", {"tool": "read_workspace_file", "arguments": {"path": path}})
+            content = target.read_text(encoding="utf-8", errors="replace")[: max(100, min(max_chars, 64000))]
+            self.events.publish(rec.id, "tool.result", {"tool": "read_workspace_file", "output": f"Read {len(content)} chars from {path}"})
+            return content
+
+        tools: list[Any] = [list_workspace_files, read_workspace_file]
+        if rec.mode == "plan":
+            return tools
+
+        def write_workspace_file(path: str, content: str) -> str:
+            """Create or overwrite a UTF-8 file strictly inside the active workspace/worktree."""
+            target = resolve_within_root(root, path)
+            self.events.publish(rec.id, "tool.call", {"tool": "write_workspace_file", "arguments": {"path": path, "bytes": len(content)}})
+            if rec.mode == "safe":
+                req = SimpleNamespace(
+                    tool_name="write_workspace_file",
+                    arguments={"path": path, "bytes": len(content)},
+                    risk_level="medium",
+                    context={"diff_preview": f"+++ b/{path}\n{content[:600]}"},
+                )
+                decision = approval_backend.request_approval_sync(req)
+                approved = getattr(decision, "approved", False) if not isinstance(decision, dict) else bool(decision.get("approved"))
+                if not approved:
+                    self.events.publish(rec.id, "tool.result", {"tool": "write_workspace_file", "approved": False, "output": f"Denied write to {path}"})
+                    return f"User denied write to {path}."
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+            self.events.publish(rec.id, "tool.result", {"tool": "write_workspace_file", "approved": True, "output": f"Wrote {len(content)} chars to {path}"})
+            return f"Wrote {path} ({len(content)} chars)."
+
+        tools.append(write_workspace_file)
+        return tools
+
+    def _build_conversation_prompt(self, rec: RunRecord, prompt: str) -> str:
+        """Include prior turns from this run so follow-ups and diff review comments retain context."""
+        history = self.events.history(rec.id)
+        prior: list[str] = []
+        for ev in history[:-1]:
+            if ev["type"] == "message.user":
+                prior.append(f"User: {ev['payload'].get('text', '')}")
+            elif ev["type"] == "message.completed":
+                prior.append(f"Assistant: {ev['payload'].get('text', '')}")
+        if not prior:
+            return prompt
+        recent = "\n\n".join(prior[-6:])
+        return f"Previous conversation in this run:\n{recent}\n\nLatest request:\n{prompt}"
+
     async def _run_praisonai_engine(
         self,
         rec: RunRecord,
         prompt: str,
         agent_name: str,
         cancel: asyncio.Event,
+        approval_backend: WebApprovalBackend,
     ) -> str:
-        """Run a PraisonAI Agent lazily inside the workspace/worktree."""
-        self.events.publish(rec.id, "step.thinking", {"text": f"Running PraisonAI coding agent in {rec.cwd}..."})
+        """Run a PraisonAI Agent lazily inside the workspace/worktree with contained tools."""
+        self.events.publish(rec.id, "step.thinking", {"text": f"Running PraisonAI coding agent in {rec.cwd} ({rec.mode} mode)..."})
+        tools = self._build_workspace_tools(rec, approval_backend)
+        full_prompt = self._build_conversation_prompt(rec, prompt)
 
         def _invoke() -> str:
             from praisonaiagents import Agent
 
+            mode_rule = (
+                "You are in PLAN mode: inspect files read-only and produce a clear step-by-step plan without modifying files."
+                if rec.mode == "plan"
+                else "Keep edits minimal, safe, and tested using the workspace tools."
+            )
             instructions = (
                 f"You are PraisonAI Code operating inside workspace directory: {rec.cwd}. "
-                f"Mode: {rec.mode}. Keep edits minimal, safe, and tested."
+                f"Branch: {rec.branch or 'default'}. {mode_rule}"
             )
             kwargs: dict[str, Any] = {
                 "name": agent_name,
                 "role": "Software Engineer",
                 "goal": "Implement and verify requested code changes accurately",
                 "instructions": instructions,
+                "tools": tools,
                 "verbose": False,
             }
             if rec.model:
                 kwargs["llm"] = rec.model
             agent = Agent(**kwargs)
-            result = agent.start(prompt)
+            result = agent.start(full_prompt)
             return str(result or "")
 
         out = await asyncio.to_thread(_invoke)

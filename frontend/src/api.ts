@@ -37,6 +37,12 @@ export const codeApi = {
   removeWorkspace: (id: string) =>
     fetchJson<{ removed: boolean }>(`${BASE}/workspaces/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
+  workspaceFiles: (wsId: string, relDir = '.', signal?: AbortSignal) =>
+    fetchJson<{ workspace_id: string; files: Array<{ name: string; path: string; is_dir: boolean; size: number }> }>(
+      `${BASE}/workspaces/${encodeURIComponent(wsId)}/files?dir=${encodeURIComponent(relDir)}`,
+      { signal },
+    ),
+
   runs: (workspaceId?: string, signal?: AbortSignal) => {
     const qs = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : ''
     return fetchJson<{ runs: RunRecord[] }>(`${BASE}/runs${qs}`, { signal })
@@ -55,10 +61,10 @@ export const codeApi = {
     title?: string
   }) => fetchJson<RunRecord>(`${BASE}/runs`, { method: 'POST', body: payload }),
 
-  sendMessage: (runId: string, text: string, lineComments: LineComment[] = []) =>
+  sendMessage: (runId: string, text: string, lineComments: LineComment[] = [], mode?: 'safe' | 'plan' | 'auto') =>
     fetchJson<RunRecord>(`${BASE}/runs/${encodeURIComponent(runId)}/message`, {
       method: 'POST',
-      body: { text, line_comments: lineComments },
+      body: mode ? { text, line_comments: lineComments, mode } : { text, line_comments: lineComments },
     }),
 
   steer: (runId: string, instruction: string) =>

@@ -155,8 +155,14 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
         run_id = request.path_params["run_id"]
         body = await _json_body(request)
         comments = body.get("line_comments") if isinstance(body.get("line_comments"), list) else None
+        raw_mode = str(body.get("mode") or "").strip() or None
         try:
-            rec = await svc.runner.send_message(run_id, str(body.get("text") or ""), line_comments=comments)
+            rec = await svc.runner.send_message(
+                run_id,
+                str(body.get("text") or ""),
+                line_comments=comments,
+                mode=raw_mode,
+            )
         except KeyError:
             return JSONResponse({"error": "Run not found"}, status_code=404)
         except ValueError as exc:

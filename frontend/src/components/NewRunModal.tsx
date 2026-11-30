@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
+import { codeApi } from '../api'
 import type { EngineInfo, WorkspaceRecord } from '../types'
 
 interface NewRunModalProps {
@@ -29,8 +30,32 @@ export function NewRunModal({
   const [mode, setMode] = useState<'safe' | 'plan' | 'auto'>('safe')
   const [worktree, setWorktree] = useState(true)
   const [prompt, setPrompt] = useState('')
+  const [files, setFiles] = useState<Array<{ name: string; path: string; is_dir: boolean }>>([])
+  const [fileQuery, setFileQuery] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+
+  useEffect(() => {
+    if (!workspaceId) {
+      setFiles([])
+      return
+    }
+    const controller = new AbortController()
+    void codeApi
+      .workspaceFiles(workspaceId, '.', controller.signal)
+      .then((res) => setFiles(res.files.slice(0, 60)))
+      .catch(() => setFiles([]))
+    return () => controller.abort()
+  }, [workspaceId])
+
+  const filteredFiles = fileQuery.trim()
+    ? files.filter((f) => f.path.toLowerCase().includes(fileQuery.trim().toLowerCase())).slice(0, 8)
+    : files.slice(0, 8)
+
+  const attachFile = (path: string) => {
+    const mention = `@${path}`
+    setPrompt((prev) => (prev.includes(mention) ? prev : prev ? `${prev}\n${mention} ` : `${mention} `))
+  }
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -104,6 +129,32 @@ export function NewRunModal({
           <input type="checkbox" checked={worktree} onChange={(e) => setWorktree(e.target.checked)} />
           <span>Isolate run in a dedicated git worktree</span>
         </label>
+
+        {files.length > 0 && (
+          <div className="ac-field">
+            <span>Attach @file context</span>
+            <input
+              type="text"
+              className="ac-input"
+              placeholder="Filter workspace files to @mention…"
+              value={fileQuery}
+              onChange={(e) => setFileQuery(e.target.value)}
+            />
+            <div className="ac-file-pills" aria-label="Workspace files">
+              {filteredFiles.map((f) => (
+                <button
+                  key={f.path}
+                  type="button"
+                  className="ac-btn ac-btn-xs"
+                  onClick={() => attachFile(f.path)}
+                >
+                  @{f.path}
+                  {f.is_dir ? '/' : ''}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <label className="ac-field">
           <span>Task prompt</span>

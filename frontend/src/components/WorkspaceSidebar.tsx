@@ -11,6 +11,7 @@ interface WorkspaceSidebarProps {
   onSelectRun: (runId: string, split: boolean) => void
   onNewRun: (workspaceId?: string) => void
   onAddWorkspace: (path: string) => Promise<void>
+  onRemoveWorkspace: (workspaceId: string) => Promise<void>
   onOpenInbox: () => void
 }
 
@@ -24,6 +25,7 @@ export function WorkspaceSidebar({
   onSelectRun,
   onNewRun,
   onAddWorkspace,
+  onRemoveWorkspace,
   onOpenInbox,
 }: WorkspaceSidebarProps) {
   const [adding, setAdding] = useState(false)
@@ -110,14 +112,27 @@ export function WorkspaceSidebar({
                   <strong>{ws.name}</strong>
                   {ws.branch && <span className="ac-chip">{ws.branch}</span>}
                 </div>
-                <button
-                  type="button"
-                  className="ac-btn ac-btn-xs"
-                  aria-label={`New run in ${ws.name}`}
-                  onClick={() => onNewRun(ws.id)}
-                >
-                  +
-                </button>
+                <div className="ac-btn-row">
+                  <button
+                    type="button"
+                    className="ac-btn ac-btn-xs"
+                    aria-label={`New run in ${ws.name}`}
+                    onClick={() => onNewRun(ws.id)}
+                  >
+                    +
+                  </button>
+                  {allowWebAdd && (
+                    <button
+                      type="button"
+                      className="ac-btn ac-btn-xs"
+                      aria-label={`Remove workspace ${ws.name}`}
+                      title={`Remove ${ws.name}`}
+                      onClick={() => void onRemoveWorkspace(ws.id)}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
               </div>
               {wsRuns.length === 0 ? (
                 <p className="ac-muted ac-ws-empty">No runs yet</p>
