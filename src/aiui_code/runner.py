@@ -119,6 +119,13 @@ def format_line_comments_prompt(text: str, line_comments: list[dict[str, Any]] |
     return "\n".join(lines)
 
 
+_ANSI_RE = re.compile(r"\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])")
+
+
+def _strip_ansi(text: str) -> str:
+    return _ANSI_RE.sub("", text or "")
+
+
 def _prompt_slug(prompt: str, run_id: str) -> str:
     """Build a short human-readable worktree slug like `list-files-a1b2`."""
     words = re.findall(r"[a-zA-Z0-9]+", (prompt or "").lower())
@@ -148,6 +155,7 @@ class LocalCodeRunner:
         self._runs: dict[str, RunRecord] = {}
         self._tasks: dict[str, asyncio.Task[Any]] = {}
         self._cancel_flags: dict[str, asyncio.Event] = {}
+        self._chdir_lock = asyncio.Lock()
 
     def list_runs(self, *, workspace_id: str | None = None) -> list[dict[str, Any]]:
         items = list(self._runs.values())
@@ -390,10 +398,11 @@ class LocalCodeRunner:
                 self.events.publish(run_id := rec.id, "run.interrupted", rec.to_dict())
                 _ = run_id
         except Exception as exc:
+            clean_err = _strip_ansi(str(exc)).strip()
             rec.status = "failed"
-            rec.error = str(exc)
+            rec.error = clean_err
             rec.updated_at = datetime.now(timezone.utc).isoformat()
-            self.events.publish(rec.id, "run.failed", {"error": str(exc), "run": rec.to_dict()})
+            self.events.publish(rec.id, "run.failed", {"error": clean_err, "run": rec.to_dict()})
         finally:
             if registry is not None:
                 try:
@@ -464,6 +473,18 @@ class LocalCodeRunner:
         if backend is None:
             raise RuntimeError(f"CLI backend {rec.engine!r} is not registered")
 
+        # Allowlisted workspaces and isolated git worktrees are trusted by the user.
+        if rec.engine == "gemini-cli" and hasattr(backend, "config"):
+            backend.config.env["GEMINI_CLI_TRUST_WORKSPACE"] = "true"
+
+        cmd_name = getattr(getattr(backend, "config", None), "command", rec.engine)
+        resolved_bin = shutil.which(str(cmd_name)) or str(cmd_name)
+        self.events.publish(
+            rec.id,
+            "step.thinking",
+            {"text": f"Running {rec.engine} ({resolved_bin}) in {rec.workspace_name}…"},
+        )
+
         def _extract_delta_text(delta: Any) -> str:
             text = str(getattr(delta, "content", "") or "")
             if text:
@@ -482,22 +503,20 @@ class LocalCodeRunner:
                 return "".join(parts)
             return ""
 
+        full_prompt = self._build_conversation_prompt(rec, prompt)
         chunks: list[str] = []
-        kwargs: dict[str, Any] = {}
+        kwargs: dict[str, Any] = {"cwd": str(rec.cwd)}
         if rec.model:
             kwargs["model"] = rec.model
 
-        # Ensure CLI backends run inside the isolated workspace/worktree directory.
-        prev_cwd = os.getcwd()
-        os.chdir(rec.cwd)
-        try:
-            async for delta in backend.stream(prompt, **kwargs):
+        async def _consume() -> None:
+            async for delta in backend.stream(full_prompt, **kwargs):
                 if cancel.is_set():
                     break
                 delta_type = str(getattr(delta, "type", "") or getattr(delta, "kind", "text") or "text")
                 content = _extract_delta_text(delta)
                 if delta_type == "error":
-                    raise RuntimeError(content or f"{rec.engine} returned an error")
+                    raise RuntimeError(_strip_ansi(content or f"{rec.engine} returned an error"))
                 if not content:
                     continue
                 if delta_type in {"tool_call", "tool", "tool_use"}:
@@ -514,11 +533,22 @@ class LocalCodeRunner:
                 else:
                     chunks.append(content)
                     self.events.publish(rec.id, "message.delta", {"text": content})
-        finally:
-            try:
-                os.chdir(prev_cwd)
-            except OSError:
-                pass
+
+        # Codex, Gemini, and Grok backends forward cwd= directly to their subprocess.
+        # ClaudeCodeBackend.stream() currently inherits process cwd, so guard its cwd switch cleanly.
+        if rec.engine == "claude-code":
+            async with self._chdir_lock:
+                prev_cwd = os.getcwd()
+                os.chdir(rec.cwd)
+                try:
+                    await _consume()
+                finally:
+                    try:
+                        os.chdir(prev_cwd)
+                    except OSError:
+                        pass
+        else:
+            await _consume()
         return "".join(chunks)
 
     def _build_workspace_tools(
@@ -647,8 +677,15 @@ class LocalCodeRunner:
     def _build_conversation_prompt(self, rec: RunRecord, prompt: str) -> str:
         """Include prior turns from this run so follow-ups and diff review comments retain context."""
         history = self.events.history(rec.id)
+        # Exclude the current turn's own message.user (and any subsequent status events).
+        last_user_idx = -1
+        for i in range(len(history) - 1, -1, -1):
+            if history[i]["type"] == "message.user":
+                last_user_idx = i
+                break
+        prior_events = history[:last_user_idx] if last_user_idx >= 0 else history
         prior: list[str] = []
-        for ev in history[:-1]:
+        for ev in prior_events:
             if ev["type"] == "message.user":
                 prior.append(f"User: {ev['payload'].get('text', '')}")
             elif ev["type"] == "message.completed":

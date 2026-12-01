@@ -206,3 +206,52 @@ async def test_commit_and_worktree_merge_refresh_run_changed_files_badge(tmp_pat
         assert (repo / "hello.txt").read_text(encoding="utf-8").strip() == "committed"
 
     await svc.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_cli_backend_passes_cwd_trusts_gemini_workspace_and_no_prompt_duplication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """CLI backend dispatch passes rec.cwd, sets GEMINI_CLI_TRUST_WORKSPACE, and avoids duplicate first-turn prompt."""
+    from types import SimpleNamespace
+
+    import praisonai_code.cli_backends.registry as cbr
+
+    repo = tmp_path / "cli-repo"
+    _init_repo(repo)
+    svc = CodeServiceContainer(state_dir=tmp_path / "state")
+    ws = svc.workspaces.add(str(repo))
+
+    seen: dict[str, object] = {}
+
+    class _FakeGeminiBackend:
+        def __init__(self) -> None:
+            self.config = SimpleNamespace(command="gemini", env={})
+
+        async def stream(self, prompt: str, **kwargs):
+            seen["prompt"] = prompt
+            seen["cwd"] = kwargs.get("cwd")
+            seen["trust_env"] = self.config.env.get("GEMINI_CLI_TRUST_WORKSPACE")
+            yield SimpleNamespace(type="text", content="ok-from-gemini", metadata={})
+
+    monkeypatch.setattr(cbr, "resolve_cli_backend", lambda eng: _FakeGeminiBackend() if eng == "gemini-cli" else None)
+
+    run = await svc.runner.start_run(
+        workspace_id=ws.id,
+        prompt="Inspect hello.txt",
+        engine="gemini-cli",
+        mode="safe",
+        use_worktree=True,
+    )
+    for _ in range(150):
+        if svc.runner.get_run(run.id).status in {"completed", "failed"}:
+            break
+        await asyncio.sleep(0.02)
+
+    rec = svc.runner.get_run(run.id)
+    assert rec.status == "completed"
+    assert seen["cwd"] == rec.cwd
+    assert seen["trust_env"] == "true"
+    assert seen["prompt"] == "Inspect hello.txt"
+
+    await svc.shutdown()
