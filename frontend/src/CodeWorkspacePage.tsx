@@ -80,6 +80,9 @@ function useRunStream(runId: string) {
 
   usePluginSocket(runId ? `/api/plugins/code/ws/runs/${encodeURIComponent(runId)}?after_seq=0` : null, {
     enabled: Boolean(runId),
+    ...(typeof (globalThis as { __AIUI_SDK__?: unknown }).__AIUI_SDK__ !== 'undefined'
+      ? { cursorParam: 'after_seq' }
+      : {}),
     onJson: (raw) => {
       const ev = raw as RunEvent
       if (!ev || typeof ev.seq !== 'number') return

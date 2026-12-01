@@ -46,11 +46,24 @@ def create_code_app(
             extra={"connect-src": ("'self'", "ws:", "wss:")},
         )
 
+    import inspect
+
+    if "autoload_plugins" in inspect.signature(create_shell_app).parameters:
+        return create_shell_app(
+            config={
+                "site": {"title": "PraisonAI Code"},
+                "layout": {"default": "code"},
+            },
+            plugins=[inst],
+            require_auth=require_auth,
+            csp=_csp,
+            autoload_plugins=False,
+        )
+
     prev_autoload = os.environ.get("AIUI_DISABLE_PLUGIN_AUTOLOAD")
     os.environ["AIUI_DISABLE_PLUGIN_AUTOLOAD"] = "1"
     try:
-        # Reset any previously auto-discovered 'code' entry point so this focused
-        # shell hosts exclusively the configured CodePlugin instance.
+        # Fallback for older aiui wheels without create_shell_app(autoload_plugins=False).
         get_plugin_registry().reset()
         return create_shell_app(
             config={

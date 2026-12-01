@@ -12,20 +12,37 @@ from pathlib import Path
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _SAFE_SLUG_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
 
+try:
+    from praisonaiui.security import (
+        SecurityError,
+        is_loopback_host,
+        resolve_within_root,
+    )
+except ImportError:  # pragma: no cover - fallback for older aiui wheels
 
-class SecurityError(ValueError):
-    """Raised when a workspace, path, or bind security boundary is violated."""
+    class SecurityError(ValueError):  # type: ignore[no-redef]
+        """Raised when a workspace, path, or bind security boundary is violated."""
 
+    def is_loopback_host(host: str) -> bool:
+        """Return True only for loopback bind addresses."""
+        h = (host or "").strip().lower()
+        if h in _LOOPBACK_HOSTS:
+            return True
+        try:
+            return ipaddress.ip_address(h).is_loopback
+        except ValueError:
+            return False
 
-def is_loopback_host(host: str) -> bool:
-    """Return True only for loopback bind addresses."""
-    h = (host or "").strip().lower()
-    if h in _LOOPBACK_HOSTS:
-        return True
-    try:
-        return ipaddress.ip_address(h).is_loopback
-    except ValueError:
-        return False
+    def resolve_within_root(root: Path | str, target: Path | str) -> Path:
+        """Resolve ``target`` strictly inside ``root``, blocking ``..`` and symlink escapes."""
+        root_resolved = Path(root).expanduser().resolve(strict=False)
+        raw = Path(target)
+        candidate = (raw if raw.is_absolute() else (root_resolved / raw)).resolve(strict=False)
+        try:
+            candidate.relative_to(root_resolved)
+        except ValueError as exc:
+            raise SecurityError(f"Path {str(target)!r} escapes workspace root {str(root_resolved)!r}") from exc
+        return candidate
 
 
 def enforce_bind_security(host: str, *, require_auth: bool = False) -> None:
@@ -43,18 +60,6 @@ def enforce_bind_security(host: str, *, require_auth: bool = False) -> None:
             f"Refusing to bind aiui-code to non-loopback host {host!r} without GATEWAY_AUTH_TOKEN and auth enabled. "
             "Set GATEWAY_AUTH_TOKEN and AIUI_REQUIRE_TOKEN=1 (or pass --require-auth)."
         )
-
-
-def resolve_within_root(root: Path | str, target: Path | str) -> Path:
-    """Resolve ``target`` strictly inside ``root``, blocking ``..`` and symlink escapes."""
-    root_resolved = Path(root).expanduser().resolve(strict=False)
-    raw = Path(target)
-    candidate = (raw if raw.is_absolute() else (root_resolved / raw)).resolve(strict=False)
-    try:
-        candidate.relative_to(root_resolved)
-    except ValueError as exc:
-        raise SecurityError(f"Path {str(target)!r} escapes workspace root {str(root_resolved)!r}") from exc
-    return candidate
 
 
 def validate_slug(value: str, *, field: str = "slug") -> str:

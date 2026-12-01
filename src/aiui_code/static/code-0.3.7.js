@@ -2,124 +2,124 @@ import te, { openWebSocket as re, fetchJson as F, notify as q, Markdown as ue, u
 import { jsx as e, jsxs as a, Fragment as ne } from "react/jsx-runtime";
 import { createContext as qe, useContext as De, useState as u, useEffect as X, useMemo as ce, useRef as ee, useCallback as ae } from "react";
 const Se = qe(null);
-function Ee() {
+function Ae() {
   return De(Se);
 }
-function Ae({ Outlet: t, chrome: n }) {
+function Ee({ Outlet: t, chrome: n }) {
   return /* @__PURE__ */ e(Se.Provider, { value: n, children: /* @__PURE__ */ e("div", { className: "ac-frame", "data-testid": "aiui-code-layout", children: /* @__PURE__ */ e("main", { id: n.mainId, className: "ac-frame-body", children: /* @__PURE__ */ e(t, { className: "ac-frame-outlet" }) }) }) });
 }
-const A = "/api/plugins/code", L = {
-  health: (t) => F(`${A}/health`, { signal: t }),
-  engines: (t) => F(`${A}/engines`, { signal: t }),
-  workspaces: (t) => F(`${A}/workspaces`, { signal: t }),
-  addWorkspace: (t, n) => F(`${A}/workspaces`, {
+const E = "/api/plugins/code", L = {
+  health: (t) => F(`${E}/health`, { signal: t }),
+  engines: (t) => F(`${E}/engines`, { signal: t }),
+  workspaces: (t) => F(`${E}/workspaces`, { signal: t }),
+  addWorkspace: (t, n) => F(`${E}/workspaces`, {
     method: "POST",
     body: { path: t, name: n }
   }),
-  removeWorkspace: (t) => F(`${A}/workspaces/${encodeURIComponent(t)}`, { method: "DELETE" }),
+  removeWorkspace: (t) => F(`${E}/workspaces/${encodeURIComponent(t)}`, { method: "DELETE" }),
   workspaceFiles: (t, n = ".", c) => F(
-    `${A}/workspaces/${encodeURIComponent(t)}/files?dir=${encodeURIComponent(n)}`,
+    `${E}/workspaces/${encodeURIComponent(t)}/files?dir=${encodeURIComponent(n)}`,
     { signal: c }
   ),
   runs: (t, n) => {
     const c = t ? `?workspace_id=${encodeURIComponent(t)}` : "";
-    return F(`${A}/runs${c}`, { signal: n });
+    return F(`${E}/runs${c}`, { signal: n });
   },
   getRun: (t, n) => F(
-    `${A}/runs/${encodeURIComponent(t)}`,
+    `${E}/runs/${encodeURIComponent(t)}`,
     { signal: n }
   ),
-  deleteRun: (t) => F(`${A}/runs/${encodeURIComponent(t)}`, { method: "DELETE" }),
-  retryRun: (t) => F(`${A}/runs/${encodeURIComponent(t)}/retry`, { method: "POST", body: {} }),
-  createRun: (t) => F(`${A}/runs`, { method: "POST", body: t }),
-  listSubagents: (t, n) => F(`${A}/runs/${encodeURIComponent(t)}/subagents`, { signal: n }),
+  deleteRun: (t) => F(`${E}/runs/${encodeURIComponent(t)}`, { method: "DELETE" }),
+  retryRun: (t) => F(`${E}/runs/${encodeURIComponent(t)}/retry`, { method: "POST", body: {} }),
+  createRun: (t) => F(`${E}/runs`, { method: "POST", body: t }),
+  listSubagents: (t, n) => F(`${E}/runs/${encodeURIComponent(t)}/subagents`, { signal: n }),
   spawnSubagent: (t, n) => F(
-    `${A}/runs/${encodeURIComponent(t)}/subagents`,
+    `${E}/runs/${encodeURIComponent(t)}/subagents`,
     { method: "POST", body: n }
   ),
-  setSubagentMode: (t, n) => F(`${A}/runs/${encodeURIComponent(t)}/subagents/mode`, {
+  setSubagentMode: (t, n) => F(`${E}/runs/${encodeURIComponent(t)}/subagents/mode`, {
     method: "POST",
     body: { subagent_mode: n }
   }),
   sendSubagentMessage: (t, n, c, p) => F(
-    `${A}/runs/${encodeURIComponent(t)}/subagents/${encodeURIComponent(n)}/message`,
+    `${E}/runs/${encodeURIComponent(t)}/subagents/${encodeURIComponent(n)}/message`,
     {
       method: "POST",
       body: p === void 0 ? { text: c } : { text: c, background: p }
     }
   ),
   cancelSubagent: (t, n) => F(
-    `${A}/runs/${encodeURIComponent(t)}/subagents/${encodeURIComponent(n)}/cancel`,
+    `${E}/runs/${encodeURIComponent(t)}/subagents/${encodeURIComponent(n)}/cancel`,
     { method: "POST", body: {} }
   ),
-  sendMessage: (t, n, c = [], p) => F(`${A}/runs/${encodeURIComponent(t)}/message`, {
+  sendMessage: (t, n, c = [], p) => F(`${E}/runs/${encodeURIComponent(t)}/message`, {
     method: "POST",
     body: p ? { text: n, line_comments: c, mode: p } : { text: n, line_comments: c }
   }),
-  steer: (t, n) => F(`${A}/runs/${encodeURIComponent(t)}/steer`, {
+  steer: (t, n) => F(`${E}/runs/${encodeURIComponent(t)}/steer`, {
     method: "POST",
     body: { instruction: n }
   }),
   listQueue: (t, n) => F(
-    `${A}/runs/${encodeURIComponent(t)}/queue`,
+    `${E}/runs/${encodeURIComponent(t)}/queue`,
     { signal: n }
   ),
   queueMessage: (t, n) => F(
-    `${A}/runs/${encodeURIComponent(t)}/queue`,
+    `${E}/runs/${encodeURIComponent(t)}/queue`,
     { method: "POST", body: { text: n } }
   ),
   removeQueuedMessage: (t, n) => F(
-    `${A}/runs/${encodeURIComponent(t)}/queue/${encodeURIComponent(n)}`,
+    `${E}/runs/${encodeURIComponent(t)}/queue/${encodeURIComponent(n)}`,
     { method: "DELETE" }
   ),
   promoteQueuedMessage: (t, n) => F(
-    `${A}/runs/${encodeURIComponent(t)}/queue/${encodeURIComponent(n)}/promote`,
+    `${E}/runs/${encodeURIComponent(t)}/queue/${encodeURIComponent(n)}/promote`,
     { method: "POST", body: {} }
   ),
-  setBusyMode: (t, n) => F(`${A}/runs/${encodeURIComponent(t)}/busy-mode`, {
+  setBusyMode: (t, n) => F(`${E}/runs/${encodeURIComponent(t)}/busy-mode`, {
     method: "POST",
     body: { busy_mode: n }
   }),
-  interrupt: (t) => F(`${A}/runs/${encodeURIComponent(t)}/interrupt`, {
+  interrupt: (t) => F(`${E}/runs/${encodeURIComponent(t)}/interrupt`, {
     method: "POST"
   }),
-  diff: (t, n) => F(`${A}/runs/${encodeURIComponent(t)}/diff`, { signal: n }),
-  commit: (t, n) => F(`${A}/runs/${encodeURIComponent(t)}/commit`, {
+  diff: (t, n) => F(`${E}/runs/${encodeURIComponent(t)}/diff`, { signal: n }),
+  commit: (t, n) => F(`${E}/runs/${encodeURIComponent(t)}/commit`, {
     method: "POST",
     body: { message: n }
   }),
   mergeWorktree: (t) => F(
-    `${A}/runs/${encodeURIComponent(t)}/worktree/merge`,
+    `${E}/runs/${encodeURIComponent(t)}/worktree/merge`,
     { method: "POST", body: {} }
   ),
   discardWorktree: (t) => F(
-    `${A}/runs/${encodeURIComponent(t)}/worktree/discard`,
+    `${E}/runs/${encodeURIComponent(t)}/worktree/discard`,
     { method: "POST", body: {} }
   ),
-  openshipReview: (t) => F(`${A}/runs/${encodeURIComponent(t)}/openship/review`, {
+  openshipReview: (t) => F(`${E}/runs/${encodeURIComponent(t)}/openship/review`, {
     method: "POST",
     body: {}
   }),
-  openshipDraftPr: (t, n, c = "") => F(`${A}/runs/${encodeURIComponent(t)}/openship/draft-pr`, {
+  openshipDraftPr: (t, n, c = "") => F(`${E}/runs/${encodeURIComponent(t)}/openship/draft-pr`, {
     method: "POST",
     body: { title: n, body: c }
   }),
-  checkpoints: (t, n) => F(`${A}/runs/${encodeURIComponent(t)}/checkpoints`, { signal: n }),
+  checkpoints: (t, n) => F(`${E}/runs/${encodeURIComponent(t)}/checkpoints`, { signal: n }),
   restoreCheckpoint: (t, n) => F(
-    `${A}/runs/${encodeURIComponent(t)}/checkpoints/${encodeURIComponent(n)}/restore`,
+    `${E}/runs/${encodeURIComponent(t)}/checkpoints/${encodeURIComponent(n)}/restore`,
     { method: "POST", body: {} }
   ),
   approvals: (t, n) => {
     const c = t ? `?status=${encodeURIComponent(t)}` : "";
-    return F(`${A}/approvals${c}`, { signal: n });
+    return F(`${E}/approvals${c}`, { signal: n });
   },
-  resolveApproval: (t, n, c = "once", p = "") => F(`${A}/approvals/${encodeURIComponent(t)}/resolve`, {
+  resolveApproval: (t, n, c = "once", p = "") => F(`${E}/approvals/${encodeURIComponent(t)}/resolve`, {
     method: "POST",
     body: { approved: n, scope: c, feedback: p }
   }),
-  openRunSocket: (t, n = 0) => re(`${A}/ws/runs/${encodeURIComponent(t)}?after_seq=${n}`),
-  openGlobalSocket: () => re(`${A}/ws/events`),
-  openPtySocket: (t) => re(`${A}/ws/pty/${encodeURIComponent(t)}`)
+  openRunSocket: (t, n = 0) => re(`${E}/ws/runs/${encodeURIComponent(t)}?after_seq=${n}`),
+  openGlobalSocket: () => re(`${E}/ws/events`),
+  openPtySocket: (t) => re(`${E}/ws/pty/${encodeURIComponent(t)}`)
 };
 function H(t = 15, n = {}) {
   return {
@@ -218,13 +218,13 @@ function Be({ size: t, ...n }) {
     /* @__PURE__ */ e("path", { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" })
   ] });
 }
-function Qe({ size: t, ...n }) {
+function Ke({ size: t, ...n }) {
   return /* @__PURE__ */ e("svg", { ...H(t, n), children: /* @__PURE__ */ e("path", { d: "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 12h4M18 16h4" }) });
 }
 function ge({ size: t, ...n }) {
   return /* @__PURE__ */ e("svg", { ...H(t, n), children: /* @__PURE__ */ e("path", { d: "m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" }) });
 }
-function Ke({ size: t, ...n }) {
+function Qe({ size: t, ...n }) {
   return /* @__PURE__ */ a("svg", { ...H(t, n), children: [
     /* @__PURE__ */ e("rect", { x: "8", y: "7", width: "8", height: "12", rx: "4" }),
     /* @__PURE__ */ e("path", { d: "M9 7V5a3 3 0 0 1 6 0v2M4 11h4M16 11h4M4 15h4M16 15h4M5 7l3 2M19 7l-3 2" })
@@ -378,7 +378,7 @@ function Ge({
   onClose: p,
   onCreate: h
 }) {
-  const [g, C] = u(c || t[0]?.id || ""), [N, y] = u(n.find((f) => f.available)?.id || "praisonai"), [M, v] = u(""), [O, k] = u("safe"), [b, i] = u(!0), [R, I] = u(""), [_, $] = u([]), [m, z] = u(""), [D, K] = u(!1), [w, d] = u("");
+  const [g, C] = u(c || t[0]?.id || ""), [N, y] = u(n.find((f) => f.available)?.id || "praisonai"), [M, v] = u(""), [O, k] = u("safe"), [b, i] = u(!0), [R, I] = u(""), [_, $] = u([]), [m, z] = u(""), [D, Q] = u(!1), [w, d] = u("");
   X(() => {
     if (!g) {
       $([]);
@@ -387,19 +387,19 @@ function Ge({
     const f = new AbortController();
     return L.workspaceFiles(g, ".", f.signal).then((P) => $(P.files.slice(0, 60))).catch(() => $([])), () => f.abort();
   }, [g]);
-  const U = m.trim() ? _.filter((f) => f.path.toLowerCase().includes(m.trim().toLowerCase())).slice(0, 8) : _.slice(0, 8), E = (f) => {
+  const U = m.trim() ? _.filter((f) => f.path.toLowerCase().includes(m.trim().toLowerCase())).slice(0, 8) : _.slice(0, 8), A = (f) => {
     const P = `@${f}`;
     I((S) => S.includes(P) ? S : S ? `${S}
 ${P} ` : `${P} `);
   }, B = async (f) => {
     if (f.preventDefault(), !(!g || !R.trim())) {
-      K(!0), d("");
+      Q(!0), d("");
       try {
         await h({ workspace_id: g, prompt: R.trim(), engine: N, model: M.trim(), mode: O, worktree: b }), p();
       } catch (P) {
         d(P instanceof Error ? P.message : String(P));
       } finally {
-        K(!1);
+        Q(!1);
       }
     }
   };
@@ -471,7 +471,7 @@ ${P} ` : `${P} `);
         {
           type: "button",
           className: "ac-btn ac-btn-xs",
-          onClick: () => E(f.path),
+          onClick: () => A(f.path),
           children: [
             "@",
             f.path,
@@ -514,7 +514,7 @@ const Ze = [
   },
   {
     id: "debug",
-    icon: Ke,
+    icon: Qe,
     title: "Debug an issue",
     subtitle: "Find root causes and fix tricky bugs",
     mode: "safe",
@@ -543,7 +543,7 @@ function Xe({
   defaultWorkspaceId: c,
   onCreate: p
 }) {
-  const [h, g] = u(c || t[0]?.id || ""), [C, N] = u(n.find((o) => o.available)?.id || "praisonai"), [y, M] = u("safe"), [v, O] = u("background"), [k, b] = u(!0), [i, R] = u(""), [I, _] = u(!1), [$, m] = u(!1), [z, D] = u([]), [K, w] = u(""), [d, U] = u(""), [E, B] = u(!1), [f, P] = u("");
+  const [h, g] = u(c || t[0]?.id || ""), [C, N] = u(n.find((o) => o.available)?.id || "praisonai"), [y, M] = u("safe"), [v, O] = u("background"), [k, b] = u(!0), [i, R] = u(""), [I, _] = u(!1), [$, m] = u(!1), [z, D] = u([]), [Q, w] = u(""), [d, U] = u(""), [A, B] = u(!1), [f, P] = u("");
   X(() => {
     c && g(c);
   }, [c]), X(() => {
@@ -556,12 +556,12 @@ function Xe({
     const o = new AbortController();
     return L.workspaceFiles(h, ".", o.signal).then((J) => D(J.files.slice(0, 60))).catch(() => D([])), () => o.abort();
   }, [h]);
-  const S = K.trim() ? z.filter((o) => o.path.toLowerCase().includes(K.trim().toLowerCase())).slice(0, 12) : z.slice(0, 12), Z = (o) => {
+  const S = Q.trim() ? z.filter((o) => o.path.toLowerCase().includes(Q.trim().toLowerCase())).slice(0, 12) : z.slice(0, 12), Z = (o) => {
     const J = `@${o}`;
     U((Y) => Y.includes(J) ? Y : Y ? `${Y}
 ${J} ` : `${J} `);
   }, x = async () => {
-    if (!(!h || !d.trim() || E)) {
+    if (!(!h || !d.trim() || A)) {
       B(!0), P("");
       try {
         await p({
@@ -579,7 +579,7 @@ ${J} ` : `${J} `);
         B(!1);
       }
     }
-  }, Q = (o) => {
+  }, K = (o) => {
     o.preventDefault(), x();
   }, l = (o) => {
     (o.metaKey || o.ctrlKey) && o.key === "Enter" && (o.preventDefault(), x());
@@ -613,7 +613,7 @@ ${J} ` : `${J} `);
         }
       )
     ] }),
-    /* @__PURE__ */ a("form", { className: "ac-prompt-card", onSubmit: Q, children: [
+    /* @__PURE__ */ a("form", { className: "ac-prompt-card", onSubmit: K, children: [
       /* @__PURE__ */ e(
         "textarea",
         {
@@ -633,7 +633,7 @@ ${J} ` : `${J} `);
             type: "text",
             className: "ac-input ac-input-sm",
             placeholder: "Filter files to reference with @…",
-            value: K,
+            value: Q,
             onChange: (o) => w(o.target.value)
           }
         ),
@@ -727,7 +727,7 @@ ${J} ` : `${J} `);
               "aria-label": "Model override",
               title: "Custom model",
               children: [
-                /* @__PURE__ */ e(Qe, { size: 13 }),
+                /* @__PURE__ */ e(Ke, { size: 13 }),
                 /* @__PURE__ */ e("span", { children: i.trim() || "Model" })
               ]
             }
@@ -738,9 +738,9 @@ ${J} ` : `${J} `);
           {
             type: "submit",
             className: "ac-send-circle",
-            "aria-label": E ? "Starting task" : "Run Task",
+            "aria-label": A ? "Starting task" : "Run Task",
             title: "Run Task (⌘+Enter)",
-            disabled: E || !h || !d.trim(),
+            disabled: A || !h || !d.trim(),
             children: /* @__PURE__ */ e(be, { size: 16 })
           }
         )
@@ -952,13 +952,13 @@ function et({ run: t, subagents: n, onRefresh: c, onClose: p }) {
         v(!1);
       }
     }
-  }, K = async (d, U) => {
+  }, Q = async (d, U) => {
     d.preventDefault();
-    const E = (b[U.id] || "").trim();
-    if (!(!E || R)) {
+    const A = (b[U.id] || "").trim();
+    if (!(!A || R)) {
       I(U.id);
       try {
-        await L.sendSubagentMessage(t.id, U.id, E, h === "background"), i((B) => ({ ...B, [U.id]: "" })), $(U.id), c();
+        await L.sendSubagentMessage(t.id, U.id, A, h === "background"), i((B) => ({ ...B, [U.id]: "" })), $(U.id), c();
       } catch (B) {
         q("Failed to message sub-agent", { description: String(B), type: "error" });
       } finally {
@@ -1096,12 +1096,12 @@ function et({ run: t, subagents: n, onRefresh: c, onClose: p }) {
         ] }),
         U && /* @__PURE__ */ a("div", { className: "ac-subcard-body", children: [
           d.error && /* @__PURE__ */ e("p", { className: "ac-error", role: "alert", children: d.error }),
-          d.messages.length > 0 && /* @__PURE__ */ e("div", { className: "ac-subcard-messages", children: d.messages.map((E, B) => /* @__PURE__ */ a("div", { className: `ac-submsg ac-submsg-${E.role}`, children: [
-            /* @__PURE__ */ e("span", { className: "ac-submsg-who", children: E.role === "user" ? E.sender || "you" : d.name }),
-            /* @__PURE__ */ e("div", { className: "ac-submsg-text", children: E.role === "assistant" ? /* @__PURE__ */ e(ue, { children: E.content }) : E.content })
+          d.messages.length > 0 && /* @__PURE__ */ e("div", { className: "ac-subcard-messages", children: d.messages.map((A, B) => /* @__PURE__ */ a("div", { className: `ac-submsg ac-submsg-${A.role}`, children: [
+            /* @__PURE__ */ e("span", { className: "ac-submsg-who", children: A.role === "user" ? A.sender || "you" : d.name }),
+            /* @__PURE__ */ e("div", { className: "ac-submsg-text", children: A.role === "assistant" ? /* @__PURE__ */ e(ue, { children: A.content }) : A.content })
           ] }, B)) }),
-          /* @__PURE__ */ a("form", { className: "ac-submsg-form", onSubmit: (E) => {
-            K(E, d);
+          /* @__PURE__ */ a("form", { className: "ac-submsg-form", onSubmit: (A) => {
+            Q(A, d);
           }, children: [
             /* @__PURE__ */ e(
               "input",
@@ -1111,7 +1111,7 @@ function et({ run: t, subagents: n, onRefresh: c, onClose: p }) {
                 "aria-label": `Message sub-agent ${d.name}`,
                 placeholder: `Send a message directly to ${d.name}…`,
                 value: b[d.id] || "",
-                onChange: (E) => i((B) => ({ ...B, [d.id]: E.target.value }))
+                onChange: (A) => i((B) => ({ ...B, [d.id]: A.target.value }))
               }
             ),
             /* @__PURE__ */ e(
@@ -1164,7 +1164,7 @@ function ye({
   inspectorOpen: i,
   onToggleInspector: R
 }) {
-  const [I, _] = u(""), [$, m] = u(!1), [z, D] = u(!1), [K, w] = u(!1), [d, U] = u(t.busy_mode === "queue" ? "queue" : "steer"), E = ee(null), B = ce(() => c.filter((r) => r.status === "running").length, [c]), f = K || B > 0;
+  const [I, _] = u(""), [$, m] = u(!1), [z, D] = u(!1), [Q, w] = u(!1), [d, U] = u(t.busy_mode === "queue" ? "queue" : "steer"), A = ee(null), B = ce(() => c.filter((r) => r.status === "running").length, [c]), f = Q || B > 0;
   X(() => {
     (t.busy_mode === "steer" || t.busy_mode === "queue") && U(t.busy_mode);
   }, [t.busy_mode]);
@@ -1181,7 +1181,7 @@ function ye({
     return s.join("");
   }, [n]);
   X(() => {
-    E.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    A.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [n.length, P]);
   const S = async (r) => {
     const s = I.trim();
@@ -1208,7 +1208,7 @@ function ye({
     r.preventDefault(), await S();
   }, x = (r) => {
     r.key === "Enter" && r.altKey && t.status === "running" && (r.preventDefault(), S(d === "steer" ? "queue" : "steer"));
-  }, Q = async (r) => {
+  }, K = async (r) => {
     U(r);
     try {
       await L.setBusyMode(t.id, r), y();
@@ -1491,7 +1491,7 @@ function ye({
             }
           )
         ] }),
-        /* @__PURE__ */ e("div", { ref: E })
+        /* @__PURE__ */ e("div", { ref: A })
       ] }) }),
       !i && !z && M && /* @__PURE__ */ e(
         Ye,
@@ -1574,7 +1574,7 @@ function ye({
               "aria-pressed": d === "steer",
               title: "Send information live to steer the agent while it works",
               onClick: () => {
-                Q("steer");
+                K("steer");
               },
               children: "Steer"
             }
@@ -1587,7 +1587,7 @@ function ye({
               "aria-pressed": d === "queue",
               title: "Queue the next question/task to wait until the current task finishes",
               onClick: () => {
-                Q("queue");
+                K("queue");
               },
               children: [
                 "Queue",
@@ -1793,7 +1793,7 @@ function ot({
   onOpenTerminal: k,
   onToggleCollapse: b
 }) {
-  const i = Ee(), [R, I] = u(!1), [_, $] = u(""), [m, z] = u(""), [D, K] = u(!1), [w, d] = u(""), E = Ie() === "dark", B = () => {
+  const i = Ae(), [R, I] = u(!1), [_, $] = u(""), [m, z] = u(""), [D, Q] = u(!1), [w, d] = u(""), A = Ie() === "dark", B = () => {
     te.SDK_FEATURES?.includes("theme-control") && typeof te.toggleThemeMode == "function" ? te.toggleThemeMode() : i?.toggleColorMode();
   }, f = async () => {
     if (_.trim()) {
@@ -1829,7 +1829,7 @@ function ot({
             "aria-label": "Search or run a command",
             title: "Command palette (⌘K)",
             onClick: () => {
-              i ? i.openPalette() : K((S) => !S);
+              i ? i.openPalette() : Q((S) => !S);
             },
             children: /* @__PURE__ */ e(ve, { size: 15 })
           }
@@ -1995,13 +1995,13 @@ function ot({
             ] })
           ] }),
           Z.length > 0 && /* @__PURE__ */ e("ul", { className: "ac-run-list", children: Z.map((x) => {
-            const Q = x.id === p, l = x.id === h, G = rt(x.updated_at || x.created_at);
+            const K = x.id === p, l = x.id === h, G = rt(x.updated_at || x.created_at);
             return /* @__PURE__ */ a("li", { className: "ac-run-li", children: [
               /* @__PURE__ */ a(
                 "button",
                 {
                   type: "button",
-                  className: `ac-run-item ${Q ? "is-active" : ""} ${l ? "is-split" : ""}`,
+                  className: `ac-run-item ${K ? "is-active" : ""} ${l ? "is-split" : ""}`,
                   title: "Click to open · Cmd/Ctrl-click to compare side-by-side",
                   onClick: (o) => C(x.id, o.metaKey || o.ctrlKey),
                   children: [
@@ -2075,12 +2075,12 @@ function ot({
           type: "button",
           className: "ac-foot-btn",
           onClick: B,
-          "aria-pressed": E,
-          "aria-label": E ? "Switch to light theme" : "Switch to dark theme",
-          title: E ? "Switch to Light theme" : "Switch to Dark theme",
+          "aria-pressed": A,
+          "aria-label": A ? "Switch to light theme" : "Switch to dark theme",
+          title: A ? "Switch to Light theme" : "Switch to Dark theme",
           children: [
-            E ? /* @__PURE__ */ e(Fe, { size: 14 }) : /* @__PURE__ */ e(Oe, { size: 14 }),
-            /* @__PURE__ */ e("span", { children: E ? "Dark" : "Light" })
+            A ? /* @__PURE__ */ e(Fe, { size: 14 }) : /* @__PURE__ */ e(Oe, { size: 14 }),
+            /* @__PURE__ */ e("span", { children: A ? "Dark" : "Light" })
           ]
         }
       ),
@@ -2124,11 +2124,11 @@ function ht(t) {
   return n;
 }
 function pt({ run: t, diff: n, onRefresh: c, onCommentsSent: p }) {
-  const [h, g] = u(""), [C, N] = u("unified"), [y, M] = u([]), [v, O] = u(null), [k, b] = u(""), [i, R] = u(""), [I, _] = u(""), [$, m] = u(null), [z, D] = u(!1), K = n?.files ?? [];
+  const [h, g] = u(""), [C, N] = u("unified"), [y, M] = u([]), [v, O] = u(null), [k, b] = u(""), [i, R] = u(""), [I, _] = u(""), [$, m] = u(null), [z, D] = u(!1), Q = n?.files ?? [];
   X(() => {
-    K.length > 0 && !K.some((l) => l.path === h) && g(K[0].path);
-  }, [K, h]);
-  const w = K.find((l) => l.path === h) ?? K[0] ?? null, d = ce(() => ut(w?.patch ?? ""), [w?.patch]), U = ce(() => ht(d), [d]), E = () => {
+    Q.length > 0 && !Q.some((l) => l.path === h) && g(Q[0].path);
+  }, [Q, h]);
+  const w = Q.find((l) => l.path === h) ?? Q[0] ?? null, d = ce(() => ut(w?.patch ?? ""), [w?.patch]), U = ce(() => ht(d), [d]), A = () => {
     !v || !k.trim() || (M((l) => [
       ...l,
       {
@@ -2197,7 +2197,7 @@ function pt({ run: t, diff: n, onRefresh: c, onCommentsSent: p }) {
     } finally {
       D(!1);
     }
-  }, Q = async () => {
+  }, K = async () => {
     D(!0);
     try {
       const l = await L.openshipDraftPr(t.id, t.title);
@@ -2215,7 +2215,7 @@ function pt({ run: t, diff: n, onRefresh: c, onCommentsSent: p }) {
       /* @__PURE__ */ a("div", { className: "ac-diff-meta", children: [
         /* @__PURE__ */ a("strong", { children: [
           "Changed files (",
-          K.length,
+          Q.length,
           ")"
         ] }),
         n && /* @__PURE__ */ a("span", { className: "ac-stat", children: [
@@ -2252,8 +2252,8 @@ function pt({ run: t, diff: n, onRefresh: c, onCommentsSent: p }) {
         /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: c, children: "Refresh" })
       ] })
     ] }),
-    K.length === 0 ? /* @__PURE__ */ e("div", { className: "ac-empty", children: "No uncommitted changes in this workspace yet." }) : /* @__PURE__ */ a("div", { className: `ac-diff-layout ${C === "split" ? "is-split-mode" : ""}`, children: [
-      /* @__PURE__ */ e("ul", { className: "ac-file-list", "aria-label": "Changed files", children: K.map((l) => /* @__PURE__ */ e("li", { children: /* @__PURE__ */ a(
+    Q.length === 0 ? /* @__PURE__ */ e("div", { className: "ac-empty", children: "No uncommitted changes in this workspace yet." }) : /* @__PURE__ */ a("div", { className: `ac-diff-layout ${C === "split" ? "is-split-mode" : ""}`, children: [
+      /* @__PURE__ */ e("ul", { className: "ac-file-list", "aria-label": "Changed files", children: Q.map((l) => /* @__PURE__ */ e("li", { children: /* @__PURE__ */ a(
         "button",
         {
           type: "button",
@@ -2323,11 +2323,11 @@ function pt({ run: t, diff: n, onRefresh: c, onCommentsSent: p }) {
                   autoFocus: !0,
                   onChange: (V) => b(V.target.value),
                   onKeyDown: (V) => {
-                    V.key === "Enter" ? (V.preventDefault(), E()) : V.key === "Escape" && O(null);
+                    V.key === "Enter" ? (V.preventDefault(), A()) : V.key === "Escape" && O(null);
                   }
                 }
               ),
-              /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-primary ac-btn-xs", onClick: E, children: "Add comment" }),
+              /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-primary ac-btn-xs", onClick: A, children: "Add comment" }),
               /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: () => O(null), children: "Cancel" })
             ] })
           ] }, G);
@@ -2395,11 +2395,11 @@ function pt({ run: t, diff: n, onRefresh: c, onCommentsSent: p }) {
                   autoFocus: !0,
                   onChange: (j) => b(j.target.value),
                   onKeyDown: (j) => {
-                    j.key === "Enter" ? (j.preventDefault(), E()) : j.key === "Escape" && O(null);
+                    j.key === "Enter" ? (j.preventDefault(), A()) : j.key === "Escape" && O(null);
                   }
                 }
               ),
-              /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-primary ac-btn-xs", onClick: E, children: "Add comment" }),
+              /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-primary ac-btn-xs", onClick: A, children: "Add comment" }),
               /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: () => O(null), children: "Cancel" })
             ] })
           ] }, G);
@@ -2416,8 +2416,8 @@ function pt({ run: t, diff: n, onRefresh: c, onCommentsSent: p }) {
       ] }),
       /* @__PURE__ */ e("pre", { className: "ac-pre", children: JSON.stringify($.data, null, 2) })
     ] }),
-    (y.length > 0 || K.length > 0 || t.is_worktree) && /* @__PURE__ */ a("div", { className: "ac-review-footer", children: [
-      (y.length > 0 || K.length > 0) && /* @__PURE__ */ a(ne, { children: [
+    (y.length > 0 || Q.length > 0 || t.is_worktree) && /* @__PURE__ */ a("div", { className: "ac-review-footer", children: [
+      (y.length > 0 || Q.length > 0) && /* @__PURE__ */ a(ne, { children: [
         /* @__PURE__ */ a("div", { className: "ac-review-send", children: [
           /* @__PURE__ */ e(
             "textarea",
@@ -2488,7 +2488,7 @@ function pt({ run: t, diff: n, onRefresh: c, onCommentsSent: p }) {
           x();
         }, children: "Self-Review" }),
         /* @__PURE__ */ e("button", { type: "button", className: "ac-btn", disabled: z, onClick: () => {
-          Q();
+          K();
         }, children: "Draft PR" })
       ] })
     ] })
@@ -2521,6 +2521,7 @@ function ke(t) {
     };
   }, [b, t]), fe(t ? `/api/plugins/code/ws/runs/${encodeURIComponent(t)}?after_seq=0` : null, {
     enabled: !!t,
+    ...typeof globalThis.__AIUI_SDK__ < "u" ? { cursorParam: "after_seq" } : {},
     onJson: (I) => {
       const _ = I;
       if (!(!_ || typeof _.seq != "number"))
@@ -2532,7 +2533,7 @@ function ke(t) {
   }), { run: n, events: p, subagents: g, queued: N, diff: M, checkpoints: O, refresh: b };
 }
 function mt() {
-  const t = ie("code:workspaces", (s) => L.workspaces(s), { intervalMs: 2e4 }), n = ie("code:runs", (s) => L.runs(void 0, s), { intervalMs: 15e3 }), c = ie("code:engines", (s) => L.engines(s), { intervalMs: 6e4 }), p = ie("code:health", (s) => L.health(s), { intervalMs: 2e4 }), h = ie("code:approvals", (s) => L.approvals(void 0, s), { intervalMs: 15e3 }), g = t.data?.workspaces ?? [], C = t.data?.allow_web_add ?? !1, N = n.data?.runs ?? [], y = c.data?.engines ?? [], M = h.data?.approvals ?? [], v = M.filter((s) => s.status === "pending").length + N.filter((s) => s.mode === "plan" && s.status === "completed" || s.status === "failed").length, O = p.data?.terminal_enabled ?? !1, [k, b] = u(""), [i, R] = u(""), [I, _] = u(0), [$, m] = u(""), [z, D] = u("diff"), [K, w] = u("thread"), [d, U] = u(null), [E, B] = u(!0), [f, P] = u(!1), S = ee({
+  const t = ie("code:workspaces", (s) => L.workspaces(s), { intervalMs: 2e4 }), n = ie("code:runs", (s) => L.runs(void 0, s), { intervalMs: 15e3 }), c = ie("code:engines", (s) => L.engines(s), { intervalMs: 6e4 }), p = ie("code:health", (s) => L.health(s), { intervalMs: 2e4 }), h = ie("code:approvals", (s) => L.approvals(void 0, s), { intervalMs: 15e3 }), g = t.data?.workspaces ?? [], C = t.data?.allow_web_add ?? !1, N = n.data?.runs ?? [], y = c.data?.engines ?? [], M = h.data?.approvals ?? [], v = M.filter((s) => s.status === "pending").length + N.filter((s) => s.mode === "plan" && s.status === "completed" || s.status === "failed").length, O = p.data?.terminal_enabled ?? !1, [k, b] = u(""), [i, R] = u(""), [I, _] = u(0), [$, m] = u(""), [z, D] = u("diff"), [Q, w] = u("thread"), [d, U] = u(null), [A, B] = u(!0), [f, P] = u(!1), S = ee({
     workspaces: t.refresh,
     runs: n.refresh,
     approvals: h.refresh
@@ -2586,7 +2587,7 @@ function mt() {
       window.removeEventListener("aiui-code:new-run", s), window.removeEventListener("aiui-code:open-inbox", T);
     };
   }, []);
-  const Q = ke(k), l = ke($), G = (s, T) => {
+  const K = ke(k), l = ke($), G = (s, T) => {
     T && k && s !== k ? m((W) => W === s ? "" : s) : (b(s), $ === s && m("")), w("thread");
   }, o = async (s) => {
     await L.deleteRun(s), k === s && (b(""), P(!1)), $ === s && m(""), await n.refresh();
@@ -2601,8 +2602,8 @@ function mt() {
     b(""), m(""), P(!1), _((T) => T + 1), s && R(s), w("thread");
   }, r = [
     "ac-shell",
-    `ac-mobile-${K}`,
-    E ? "" : "ac-sidebar-collapsed",
+    `ac-mobile-${Q}`,
+    A ? "" : "ac-sidebar-collapsed",
     f ? "" : "ac-inspector-hidden"
   ].filter(Boolean).join(" ");
   return /* @__PURE__ */ a("div", { className: r, "data-testid": "aiui-code-workspace", children: [
@@ -2610,7 +2611,7 @@ function mt() {
       "button",
       {
         type: "button",
-        className: `ac-mobile-tab ${K === s ? "is-active" : ""}`,
+        className: `ac-mobile-tab ${Q === s ? "is-active" : ""}`,
         onClick: () => {
           w(s), (s === "diff" || s === "inbox") && (D(s), P(!0));
         },
@@ -2618,7 +2619,7 @@ function mt() {
       },
       s
     )) }),
-    E && /* @__PURE__ */ e("div", { className: "ac-col-sidebar", children: /* @__PURE__ */ e(
+    A && /* @__PURE__ */ e("div", { className: "ac-col-sidebar", children: /* @__PURE__ */ e(
       ot,
       {
         workspaces: g,
@@ -2642,23 +2643,23 @@ function mt() {
       }
     ) }),
     /* @__PURE__ */ a("main", { className: `ac-col-main ${$ ? "is-split" : ""}`, children: [
-      Q.run ? /* @__PURE__ */ e(
+      K.run ? /* @__PURE__ */ e(
         ye,
         {
-          run: Q.run,
-          events: Q.events,
-          subagents: Q.subagents,
-          queued: Q.queued,
-          diff: Q.diff,
-          checkpoints: Q.checkpoints,
+          run: K.run,
+          events: K.events,
+          subagents: K.subagents,
+          queued: K.queued,
+          diff: K.diff,
+          checkpoints: K.checkpoints,
           pendingApprovals: v,
           terminalEnabled: O,
-          sidebarOpen: E,
+          sidebarOpen: A,
           onToggleSidebar: () => B((s) => !s),
           inspectorOpen: f,
           onToggleInspector: () => P((s) => !s),
           onRefresh: () => {
-            Q.refresh(), n.refresh();
+            K.refresh(), n.refresh();
           },
           onOpenDiff: () => {
             D("diff"), P(!0), w("diff");
@@ -2673,7 +2674,7 @@ function mt() {
       ) : /* @__PURE__ */ a("div", { className: "ac-welcome-shell", children: [
         /* @__PURE__ */ a("header", { className: "ac-canvas-bar ac-canvas-bar-minimal", children: [
           /* @__PURE__ */ a("div", { className: "ac-canvas-bar-left", children: [
-            !E && /* @__PURE__ */ e(
+            !A && /* @__PURE__ */ e(
               "button",
               {
                 type: "button",
@@ -2754,7 +2755,7 @@ function mt() {
                 /* @__PURE__ */ e(pe, { size: 13 }),
                 /* @__PURE__ */ a("span", { children: [
                   "Changes",
-                  Q.run ? ` (${Q.run.changed_files})` : ""
+                  K.run ? ` (${K.run.changed_files})` : ""
                 ] })
               ]
             }
@@ -2804,20 +2805,20 @@ function mt() {
         )
       ] }),
       /* @__PURE__ */ a("div", { className: "ac-right-body", children: [
-        z === "diff" && Q.run && /* @__PURE__ */ e(
+        z === "diff" && K.run && /* @__PURE__ */ e(
           pt,
           {
-            run: Q.run,
-            diff: Q.diff,
+            run: K.run,
+            diff: K.diff,
             onRefresh: () => {
-              Q.refresh(), n.refresh();
+              K.refresh(), n.refresh();
             },
             onCommentsSent: () => {
-              Q.refresh(), n.refresh();
+              K.refresh(), n.refresh();
             }
           }
         ),
-        z === "diff" && !Q.run && /* @__PURE__ */ a("div", { className: "ac-empty-panel", children: [
+        z === "diff" && !K.run && /* @__PURE__ */ a("div", { className: "ac-empty-panel", children: [
           /* @__PURE__ */ e("strong", { children: "Live File Changes" }),
           /* @__PURE__ */ e("p", { children: "Select or start a task to review line-by-line diffs, comment inline, commit, or merge." })
         ] }),
@@ -2827,7 +2828,7 @@ function mt() {
             approvals: M,
             runs: N,
             onRefresh: () => {
-              h.refresh(), n.refresh(), Q.refresh();
+              h.refresh(), n.refresh(), K.refresh();
             },
             onSelectRun: (s) => G(s, !1)
           }
@@ -2835,9 +2836,9 @@ function mt() {
         z === "terminal" && /* @__PURE__ */ e(
           lt,
           {
-            workspaceId: Q.run?.workspace_id ?? g[0]?.id ?? "",
+            workspaceId: K.run?.workspace_id ?? g[0]?.id ?? "",
             terminalEnabled: O,
-            events: Q.events
+            events: K.events
           }
         )
       ] })
@@ -2871,7 +2872,7 @@ Pe(
     title: "PraisonAI Code",
     description: "Full-bleed multi-agent coding workspace frame."
   },
-  Ae
+  Ee
 );
 Te("code", mt);
 Ce({
