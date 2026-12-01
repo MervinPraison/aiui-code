@@ -5,6 +5,7 @@ import type {
   EngineInfo,
   LineComment,
   PendingApproval,
+  QueuedMessageItem,
   RunEvent,
   RunRecord,
   SubagentRecord,
@@ -50,7 +51,7 @@ export const codeApi = {
   },
 
   getRun: (runId: string, signal?: AbortSignal) =>
-    fetchJson<{ run: RunRecord; events: RunEvent[]; subagents?: SubagentRecord[] }>(
+    fetchJson<{ run: RunRecord; events: RunEvent[]; subagents?: SubagentRecord[]; queued?: QueuedMessageItem[] }>(
       `${BASE}/runs/${encodeURIComponent(runId)}`,
       { signal },
     ),
@@ -118,9 +119,39 @@ export const codeApi = {
     }),
 
   steer: (runId: string, instruction: string) =>
-    fetchJson<{ steered: boolean }>(`${BASE}/runs/${encodeURIComponent(runId)}/steer`, {
+    fetchJson<{ steered: boolean; injected_live?: boolean }>(`${BASE}/runs/${encodeURIComponent(runId)}/steer`, {
       method: 'POST',
       body: { instruction },
+    }),
+
+  listQueue: (runId: string, signal?: AbortSignal) =>
+    fetchJson<{ run_id: string; busy_mode: 'steer' | 'queue'; queued_count: number; queued: QueuedMessageItem[] }>(
+      `${BASE}/runs/${encodeURIComponent(runId)}/queue`,
+      { signal },
+    ),
+
+  queueMessage: (runId: string, text: string) =>
+    fetchJson<{ item: QueuedMessageItem; queued_count: number; queued: QueuedMessageItem[] }>(
+      `${BASE}/runs/${encodeURIComponent(runId)}/queue`,
+      { method: 'POST', body: { text } },
+    ),
+
+  removeQueuedMessage: (runId: string, itemId: string) =>
+    fetchJson<{ removed: boolean; queued_count: number; queued: QueuedMessageItem[] }>(
+      `${BASE}/runs/${encodeURIComponent(runId)}/queue/${encodeURIComponent(itemId)}`,
+      { method: 'DELETE' },
+    ),
+
+  promoteQueuedMessage: (runId: string, itemId: string) =>
+    fetchJson<{ steered: boolean; queued_count: number; queued: QueuedMessageItem[] }>(
+      `${BASE}/runs/${encodeURIComponent(runId)}/queue/${encodeURIComponent(itemId)}/promote`,
+      { method: 'POST', body: {} },
+    ),
+
+  setBusyMode: (runId: string, busy_mode: 'steer' | 'queue') =>
+    fetchJson<RunRecord>(`${BASE}/runs/${encodeURIComponent(runId)}/busy-mode`, {
+      method: 'POST',
+      body: { busy_mode },
     }),
 
   interrupt: (runId: string) =>

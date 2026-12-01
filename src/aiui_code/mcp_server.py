@@ -285,6 +285,44 @@ MCP_TOOLS: list[dict[str, Any]] = [
         ),
     },
     {
+        "name": "code_list_queue",
+        "description": "List queued follow-up messages/tasks waiting for the current run turn to finish.",
+        "inputSchema": _obj_schema({"run_id": {"type": "string", "description": "Run ID."}}, required=["run_id"]),
+    },
+    {
+        "name": "code_queue_message",
+        "description": "Queue a follow-up question or task so it waits for the current turn to finish, then runs automatically FIFO.",
+        "inputSchema": _obj_schema(
+            {
+                "run_id": {"type": "string", "description": "Run ID."},
+                "text": {"type": "string", "description": "Follow-up task or question."},
+            },
+            required=["run_id", "text"],
+        ),
+    },
+    {
+        "name": "code_remove_queued_message",
+        "description": "Remove a queued follow-up message before it executes.",
+        "inputSchema": _obj_schema(
+            {
+                "run_id": {"type": "string", "description": "Run ID."},
+                "item_id": {"type": "string", "description": "Queued item ID."},
+            },
+            required=["run_id", "item_id"],
+        ),
+    },
+    {
+        "name": "code_promote_queued_message",
+        "description": "Promote a queued follow-up message to immediate live Steer.",
+        "inputSchema": _obj_schema(
+            {
+                "run_id": {"type": "string", "description": "Run ID."},
+                "item_id": {"type": "string", "description": "Queued item ID."},
+            },
+            required=["run_id", "item_id"],
+        ),
+    },
+    {
         "name": "code_list_subagents",
         "description": "List sub-agents and live working counts for a coding run.",
         "inputSchema": _obj_schema({"run_id": {"type": "string", "description": "Parent run ID."}}, required=["run_id"]),
@@ -606,6 +644,14 @@ def _dispatch_client_tool(client: CodeClient, name: str, args: dict[str, Any]) -
             scope=str(args.get("scope") or "once"),
             feedback=str(args.get("feedback") or ""),
         )
+    if name == "code_list_queue":
+        return client.list_queue(str(args["run_id"]))
+    if name == "code_queue_message":
+        return client.queue_message(str(args["run_id"]), str(args["text"]), sender="mcp")
+    if name == "code_remove_queued_message":
+        return client.remove_queued_message(str(args["run_id"]), str(args["item_id"]))
+    if name == "code_promote_queued_message":
+        return client.promote_queued_message(str(args["run_id"]), str(args["item_id"]))
     if name == "code_list_subagents":
         return client.list_subagents(str(args["run_id"]))
     if name == "code_spawn_subagent":
@@ -811,6 +857,20 @@ async def _dispatch_service_tool(svc: Any, name: str, args: dict[str, Any]) -> A
             project_dir=ws.path if ws else None,
         )
         return resolved.to_dict()
+    if name == "code_list_queue":
+        return svc.runner.list_queue(str(args["run_id"]))
+    if name == "code_queue_message":
+        item = await svc.runner.queue_message(str(args["run_id"]), str(args["text"]), sender="mcp")
+        return {"item": item.to_dict(), **svc.runner.list_queue(str(args["run_id"]))}
+    if name == "code_remove_queued_message":
+        run_id, item_id = str(args["run_id"]), str(args["item_id"])
+        if not svc.runner.remove_queued_message(run_id, item_id):
+            raise KeyError(f"Queued message not found: {item_id!r}")
+        return {"removed": True, "id": item_id, **svc.runner.list_queue(run_id)}
+    if name == "code_promote_queued_message":
+        run_id, item_id = str(args["run_id"]), str(args["item_id"])
+        res = await svc.runner.promote_queued_message(run_id, item_id)
+        return {**res, **svc.runner.list_queue(run_id)}
     if name == "code_list_subagents":
         run_id = str(args["run_id"])
         rec = svc.runner.get_run(run_id)

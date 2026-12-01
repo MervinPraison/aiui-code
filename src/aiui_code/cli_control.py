@@ -348,6 +348,49 @@ def attach_control_commands(cli: typer.Typer) -> None:
         data = _run_or_exit(lambda: client.delete_run(run_id))
         _emit(data, as_json, f"Deleted run {run_id}")
 
+    @runs_app.command("queue")
+    def runs_queue(
+        run_id: str = typer.Argument(..., help="Run ID."),
+        message: Optional[str] = typer.Argument(None, help="Optional follow-up task/question to queue."),
+        remove: Optional[str] = typer.Option(None, "--remove", help="Remove a queued item ID."),
+        promote: Optional[str] = typer.Option(None, "--promote", help="Promote a queued item ID to live Steer."),
+        url: Optional[str] = url_opt,
+        token: Optional[str] = token_opt,
+        as_json: bool = json_opt,
+    ) -> None:
+        """List, enqueue, remove, or promote follow-up queued tasks for a run."""
+        client = _make_client(url, token)
+        if remove:
+            data = _run_or_exit(lambda: client.remove_queued_message(run_id, remove))
+            _emit(data, as_json, f"Removed queued item {remove} ({data.get('queued_count', 0)} left)")
+            return
+        if promote:
+            data = _run_or_exit(lambda: client.promote_queued_message(run_id, promote))
+            _emit(data, as_json, f"Promoted {promote} to Steer ({data.get('queued_count', 0)} left)")
+            return
+        if message:
+            data = _run_or_exit(lambda: client.queue_message(run_id, message))
+            _emit(data, as_json, f"Queued follow-up {data.get('item', {}).get('id')} ({data.get('queued_count', 0)} queued)")
+            return
+        data = _run_or_exit(lambda: client.list_queue(run_id))
+        lines = [f"busy_mode={data.get('busy_mode')}  queued={data.get('queued_count', 0)}"]
+        for item in data.get("queued", []):
+            lines.append(f"  {item['id']}  {item['text'][:80]}")
+        _emit(data, as_json, "\n".join(lines))
+
+    @runs_app.command("busy-mode")
+    def runs_busy_mode(
+        run_id: str = typer.Argument(..., help="Run ID."),
+        busy_mode: str = typer.Argument(..., help="Mid-flight delivery mode: steer or queue."),
+        url: Optional[str] = url_opt,
+        token: Optional[str] = token_opt,
+        as_json: bool = json_opt,
+    ) -> None:
+        """Switch mid-flight message behavior between steer (live) and queue (wait for completion)."""
+        client = _make_client(url, token)
+        data = _run_or_exit(lambda: client.set_busy_mode(run_id, busy_mode))
+        _emit(data, as_json, f"Set {run_id} busy_mode={data.get('busy_mode')}")
+
     @runs_app.command("watch")
     def runs_watch(
         run_id: str = typer.Argument(..., help="Run ID to tail until terminal state."),

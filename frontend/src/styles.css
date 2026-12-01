@@ -2294,3 +2294,115 @@
   width: 26px;
   height: 26px;
 }
+
+
+/* ── Live Steer vs Follow-up Queue Strip ─────────────────────────── */
+.ac-queue-origin-pill {
+  display: inline-block;
+  font-size: 0.64rem;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  padding: 0.05rem 0.4rem;
+  border-radius: 9999px;
+  border: 1px solid var(--ac-line);
+  margin-bottom: 0.25rem;
+}
+
+.ac-queue-strip {
+  width: min(46rem, calc(100% - 2rem));
+  margin: 0 auto 0.45rem;
+  padding: 0.5rem 0.7rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--ac-line);
+  background: var(--ac-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.ac-queue-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.74rem;
+}
+
+.ac-queue-hint {
+  color: var(--muted-foreground);
+  font-size: 0.7rem;
+}
+
+.ac-queue-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.ac-queue-item {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.26rem 0.45rem;
+  border-radius: 0.45rem;
+  background: var(--background);
+  border: 1px solid var(--ac-line);
+  font-size: 0.75rem;
+}
+
+.ac-queue-idx {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  flex-shrink: 0;
+}
+
+.ac-queue-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ac-queue-act {
+  border: 1px solid var(--ac-line);
+  background: var(--ac-surface);
+  color: var(--foreground);
+  font-size: 0.68rem;
+  font-weight: 500;
+  padding: 0.14rem 0.48rem;
+  border-radius: 9999px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ac-queue-act:hover {
+  background: var(--ac-hover);
+}
+
+.ac-composer-mode-bar {
+  width: min(46rem, 100%);
+  margin: 0 auto 0.35rem;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.ac-composer-mode-label,
+.ac-composer-mode-hint {
+  font-size: 0.7rem;
+  color: var(--muted-foreground);
+}
+
+.ac-composer-mode-hint {
+  margin-left: auto;
+}
+
+.ac-alt-send {
+  flex-shrink: 0;
+  margin-right: 0.2rem;
+}

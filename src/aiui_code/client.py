@@ -187,6 +187,35 @@ class CodeClient:
             body={"instruction": instruction},
         )
 
+    def list_queue(self, run_id: str) -> dict[str, Any]:
+        return self._request("GET", f"/runs/{urllib.parse.quote(run_id, safe='')}/queue")
+
+    def queue_message(self, run_id: str, text: str, *, mode: str | None = None, sender: str = "cli") -> dict[str, Any]:
+        body: dict[str, Any] = {"text": text, "sender": sender}
+        if mode:
+            body["mode"] = mode
+        return self._request("POST", f"/runs/{urllib.parse.quote(run_id, safe='')}/queue", body=body)
+
+    def remove_queued_message(self, run_id: str, item_id: str) -> dict[str, Any]:
+        return self._request(
+            "DELETE",
+            f"/runs/{urllib.parse.quote(run_id, safe='')}/queue/{urllib.parse.quote(item_id, safe='')}",
+        )
+
+    def promote_queued_message(self, run_id: str, item_id: str) -> dict[str, Any]:
+        return self._request(
+            "POST",
+            f"/runs/{urllib.parse.quote(run_id, safe='')}/queue/{urllib.parse.quote(item_id, safe='')}/promote",
+            body={},
+        )
+
+    def set_busy_mode(self, run_id: str, busy_mode: str) -> dict[str, Any]:
+        return self._request(
+            "POST",
+            f"/runs/{urllib.parse.quote(run_id, safe='')}/busy-mode",
+            body={"busy_mode": busy_mode},
+        )
+
     def interrupt(self, run_id: str) -> dict[str, Any]:
         return self._request("POST", f"/runs/{urllib.parse.quote(run_id, safe='')}/interrupt", body={})
 

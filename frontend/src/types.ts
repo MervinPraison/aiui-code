@@ -14,6 +14,14 @@ export interface EngineInfo {
   kind: 'native' | 'cli'
 }
 
+export interface QueuedMessageItem {
+  id: string
+  text: string
+  mode?: string | null
+  sender: string
+  created_at: string
+}
+
 export interface SubagentMessage {
   role: 'user' | 'assistant' | 'system'
   content: string
@@ -50,6 +58,8 @@ export interface RunRecord {
   subagent_mode?: 'background' | 'foreground'
   active_subagents?: number
   total_subagents?: number
+  busy_mode?: 'steer' | 'queue'
+  queued_count?: number
   branch: string
   worktree_slug: string
   is_worktree: boolean

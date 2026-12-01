@@ -118,9 +118,10 @@ export function RunOverviewCard({
           >
             <IconCode size={13} className="ac-overview-ico" />
             <span>
-              {subagents.filter((s) => s.status === 'running').length > 0
-                ? `${subagents.filter((s) => s.status === 'running').length} agents working`
-                : 'Sub-agents'}
+              {(() => {
+                const n = subagents.filter((s) => s.status === 'running').length
+                return n > 0 ? `${n} ${n === 1 ? 'agent' : 'agents'} working` : 'Sub-agents'
+              })()}
             </span>
             {subagents.length > 0 && <span className="ac-overview-count">{subagents.length}</span>}
           </button>

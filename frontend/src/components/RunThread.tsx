@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Markdown, notify } from '@aiui/sdk'
 import { codeApi } from '../api'
-import type { CheckpointItem, DiffSummary, RunEvent, RunRecord, SubagentRecord } from '../types'
+import type { CheckpointItem, DiffSummary, QueuedMessageItem, RunEvent, RunRecord, SubagentRecord } from '../types'
 import {
   IconArrowUp,
+  IconClose,
   IconCode,
   IconCopy,
   IconFileDiff,
@@ -19,6 +20,7 @@ interface RunThreadProps {
   run: RunRecord
   events: RunEvent[]
   subagents?: SubagentRecord[]
+  queued?: QueuedMessageItem[]
   diff?: DiffSummary | null
   checkpoints: CheckpointItem[]
   pendingApprovals?: number
@@ -69,6 +71,7 @@ export function RunThread({
   run,
   events,
   subagents = [],
+  queued = [],
   diff = null,
   checkpoints,
   pendingApprovals = 0,
@@ -86,9 +89,16 @@ export function RunThread({
   const [busy, setBusy] = useState(false)
   const [overviewDismissed, setOverviewDismissed] = useState(false)
   const [subPanelOpen, setSubPanelOpen] = useState(false)
+  const [busyModeLocal, setBusyModeLocal] = useState<'steer' | 'queue'>(run.busy_mode === 'queue' ? 'queue' : 'steer')
   const endRef = useRef<HTMLDivElement | null>(null)
   const activeSubagents = useMemo(() => subagents.filter((s) => s.status === 'running').length, [subagents])
   const showSubPanel = subPanelOpen || activeSubagents > 0
+
+  useEffect(() => {
+    if (run.busy_mode === 'steer' || run.busy_mode === 'queue') {
+      setBusyModeLocal(run.busy_mode)
+    }
+  }, [run.busy_mode])
 
   const streamingText = useMemo(() => {
     let lastCompletedIdx = -1
@@ -111,16 +121,22 @@ export function RunThread({
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [events.length, streamingText])
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault()
-    if (!input.trim()) return
+  const sendWithMode = async (modeOverride?: 'steer' | 'queue') => {
+    const clean = input.trim()
+    if (!clean || busy) return
     setBusy(true)
     try {
       if (run.status === 'running') {
-        await codeApi.steer(run.id, input.trim())
-        notify('Steering queued', { description: run.title })
+        const delivery = modeOverride ?? busyModeLocal
+        if (delivery === 'queue') {
+          await codeApi.queueMessage(run.id, clean)
+          notify('Queued for next turn', { description: 'Will run automatically when the current task finishes.' })
+        } else {
+          const res = await codeApi.steer(run.id, clean)
+          notify(res.injected_live ? 'Steered agent live' : 'Steering sent', { description: run.title })
+        }
       } else {
-        await codeApi.sendMessage(run.id, input.trim())
+        await codeApi.sendMessage(run.id, clean)
       }
       setInput('')
       onRefresh()
@@ -128,6 +144,48 @@ export function RunThread({
       notify('Failed to send', { description: String(err), type: 'error' })
     } finally {
       setBusy(false)
+    }
+  }
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault()
+    await sendWithMode()
+  }
+
+  const handleComposerKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' && e.altKey && run.status === 'running') {
+      e.preventDefault()
+      const alternate: 'steer' | 'queue' = busyModeLocal === 'steer' ? 'queue' : 'steer'
+      void sendWithMode(alternate)
+    }
+  }
+
+  const handleBusyModeChange = async (next: 'steer' | 'queue') => {
+    setBusyModeLocal(next)
+    try {
+      await codeApi.setBusyMode(run.id, next)
+      onRefresh()
+    } catch (err) {
+      notify('Could not update mid-flight mode', { description: String(err), type: 'error' })
+    }
+  }
+
+  const handleRemoveQueued = async (itemId: string) => {
+    try {
+      await codeApi.removeQueuedMessage(run.id, itemId)
+      onRefresh()
+    } catch (err) {
+      notify('Could not remove queued task', { description: String(err), type: 'error' })
+    }
+  }
+
+  const handlePromoteQueued = async (itemId: string) => {
+    try {
+      await codeApi.promoteQueuedMessage(run.id, itemId)
+      notify('Promoted to live Steer', { description: 'Sent directly to the active agent.' })
+      onRefresh()
+    } catch (err) {
+      notify('Could not promote queued task', { description: String(err), type: 'error' })
     }
   }
 
@@ -311,6 +369,7 @@ export function RunThread({
             if (ev.type === 'message.user') {
               return (
                 <div key={ev.seq} id={`turn-${ev.seq}`} className="ac-prose-user">
+                  {ev.payload.from_queue === true && <span className="ac-queue-origin-pill">From queue</span>}
                   <div className="ac-user-text">{String(ev.payload.text || '')}</div>
                 </div>
               )
@@ -367,9 +426,10 @@ export function RunThread({
               )
             }
             if (ev.type === 'run.steered') {
+              const live = ev.payload.injected_live === true
               return (
                 <div key={ev.seq} className="ac-banner">
-                  Live guidance queued: {String(ev.payload.instruction || '')}
+                  <strong>{live ? 'Steered live:' : 'Steered:'}</strong> {String(ev.payload.instruction || '')}
                 </div>
               )
             }
@@ -451,24 +511,108 @@ export function RunThread({
         />
       )}
 
+      {queued.length > 0 && (
+        <section className="ac-queue-strip" data-testid="queued-messages-bar" aria-label="Queued follow-up tasks">
+          <div className="ac-queue-head">
+            <strong>Queued ({queued.length})</strong>
+            <span className="ac-queue-hint">Waits for the current task to complete, then runs in order</span>
+          </div>
+          <ul className="ac-queue-list">
+            {queued.map((item, idx) => (
+              <li key={item.id} className="ac-queue-item" data-testid={`queued-item-${item.id}`}>
+                <span className="ac-queue-idx">#{idx + 1}</span>
+                <span className="ac-queue-text">{item.text}</span>
+                <button
+                  type="button"
+                  className="ac-queue-act"
+                  title="Send as live Steer right now"
+                  onClick={() => void handlePromoteQueued(item.id)}
+                >
+                  Steer now
+                </button>
+                <button
+                  type="button"
+                  className="ac-icon-btn ac-icon-btn-sm"
+                  aria-label="Remove queued task"
+                  title="Remove from queue"
+                  onClick={() => void handleRemoveQueued(item.id)}
+                >
+                  <IconClose size={12} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <div className="ac-thread-composer-wrap">
+        <div className="ac-composer-mode-bar" data-testid="busy-mode-bar">
+          <span className="ac-composer-mode-label">
+            {run.status === 'running' ? 'Agent is working:' : 'While working:'}
+          </span>
+          <div className="ac-seg" role="group" aria-label="Mid-flight message mode">
+            <button
+              type="button"
+              className={`ac-seg-btn ${busyModeLocal === 'steer' ? 'is-active' : ''}`}
+              aria-pressed={busyModeLocal === 'steer'}
+              title="Send information live to steer the agent while it works"
+              onClick={() => void handleBusyModeChange('steer')}
+            >
+              Steer
+            </button>
+            <button
+              type="button"
+              className={`ac-seg-btn ${busyModeLocal === 'queue' ? 'is-active' : ''}`}
+              aria-pressed={busyModeLocal === 'queue'}
+              title="Queue the next question/task to wait until the current task finishes"
+              onClick={() => void handleBusyModeChange('queue')}
+            >
+              Queue{queued.length > 0 ? ` (${queued.length})` : ''}
+            </button>
+          </div>
+          {run.status === 'running' && (
+            <span className="ac-composer-mode-hint">
+              {busyModeLocal === 'steer' ? 'Alt+Enter to Queue instead' : 'Alt+Enter to Steer live instead'}
+            </span>
+          )}
+        </div>
+
         <form className="ac-thread-composer" onSubmit={(e) => void handleSubmit(e)}>
           <input
             type="text"
             className="ac-thread-input"
             placeholder={
               run.status === 'running'
-                ? 'Guide this agent mid-flight…'
+                ? busyModeLocal === 'queue'
+                  ? 'Queue next question or task (waits for completion)…'
+                  : 'Steer the agent live while it works…'
                 : 'Ask anything, follow up, or request a change…'
             }
             value={input}
             onChange={(e) => setInput(e.target.value)}
+            onKeyDown={handleComposerKeyDown}
           />
+          {run.status === 'running' && input.trim() && (
+            <button
+              type="button"
+              className="ac-btn ac-btn-ghost ac-btn-xs ac-alt-send"
+              disabled={busy}
+              onClick={() => void sendWithMode(busyModeLocal === 'steer' ? 'queue' : 'steer')}
+            >
+              {busyModeLocal === 'steer' ? 'Queue' : 'Steer'}
+            </button>
+          )}
           <button
             type="submit"
             className="ac-send-circle"
-            aria-label={run.status === 'running' ? 'Guide' : 'Send'}
-            title={run.status === 'running' ? 'Send guidance' : 'Send follow-up'}
+            aria-label={run.status === 'running' ? (busyModeLocal === 'queue' ? 'Queue' : 'Steer') : 'Send'}
+            title={
+              run.status === 'running'
+                ? busyModeLocal === 'queue'
+                  ? 'Queue for next turn'
+                  : 'Steer agent live'
+                : 'Send follow-up'
+            }
             disabled={busy || !input.trim()}
           >
             <IconArrowUp size={15} />

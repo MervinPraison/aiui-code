@@ -135,6 +135,7 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
                 model=str(body.get("model") or ""),
                 mode=str(body.get("mode") or "safe"),
                 subagent_mode=str(body.get("subagent_mode") or "background"),
+                busy_mode=str(body.get("busy_mode") or "steer"),
                 use_worktree=bool(body.get("worktree", True)),
                 title=str(body.get("title") or ""),
             )
@@ -154,6 +155,7 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
                 "run": rec.to_dict(),
                 "events": svc.events.history(run_id),
                 "subagents": svc.runner.list_subagents(run_id),
+                "queued": [q.to_dict() for q in rec.queued_messages],
             }
         )
 
@@ -176,12 +178,15 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
         body = await _json_body(request)
         comments = body.get("line_comments") if isinstance(body.get("line_comments"), list) else None
         raw_mode = str(body.get("mode") or "").strip() or None
+        raw_delivery = str(body.get("delivery") or "auto").strip() or "auto"
         try:
             rec = await svc.runner.send_message(
                 run_id,
                 str(body.get("text") or ""),
                 line_comments=comments,
                 mode=raw_mode,
+                delivery=raw_delivery,
+                sender=str(body.get("sender") or "user"),
             )
         except KeyError:
             return JSONResponse({"error": "Run not found"}, status_code=404)
@@ -193,12 +198,74 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
         run_id = request.path_params["run_id"]
         body = await _json_body(request)
         try:
-            res = await svc.runner.steer(run_id, str(body.get("instruction") or body.get("text") or ""))
+            res = await svc.runner.steer(
+                run_id,
+                str(body.get("instruction") or body.get("text") or ""),
+                sender=str(body.get("sender") or "user"),
+            )
         except KeyError:
             return JSONResponse({"error": "Run not found"}, status_code=404)
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
         return JSONResponse(res)
+
+    async def get_queue(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        try:
+            return JSONResponse(svc.runner.list_queue(run_id))
+        except KeyError:
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+
+    async def post_queue(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        body = await _json_body(request)
+        comments = body.get("line_comments") if isinstance(body.get("line_comments"), list) else None
+        raw_mode = str(body.get("mode") or "").strip() or None
+        try:
+            item = await svc.runner.queue_message(
+                run_id,
+                str(body.get("text") or body.get("content") or ""),
+                line_comments=comments,
+                mode=raw_mode,
+                sender=str(body.get("sender") or "user"),
+            )
+        except KeyError:
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        qstate = svc.runner.list_queue(run_id)
+        return JSONResponse({"item": item.to_dict(), **qstate}, status_code=201)
+
+    async def delete_queue_item(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        item_id = request.path_params["item_id"]
+        try:
+            removed = svc.runner.remove_queued_message(run_id, item_id)
+        except KeyError:
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+        if not removed:
+            return JSONResponse({"error": "Queued message not found"}, status_code=404)
+        return JSONResponse({"removed": True, "id": item_id, **svc.runner.list_queue(run_id)})
+
+    async def promote_queue_item(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        item_id = request.path_params["item_id"]
+        try:
+            res = await svc.runner.promote_queued_message(run_id, item_id)
+        except KeyError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=404)
+        return JSONResponse({**res, **svc.runner.list_queue(run_id)})
+
+    async def post_busy_mode(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        body = await _json_body(request)
+        try:
+            rec = svc.runner.set_busy_mode(run_id, str(body.get("busy_mode") or body.get("mode") or ""))
+        except KeyError:
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return JSONResponse(rec.to_dict())
 
     async def list_subagents(request: Request) -> JSONResponse:
         run_id = request.path_params["run_id"]
@@ -523,6 +590,11 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
         Route("/runs/{run_id}/retry", retry_run, methods=["POST"]),
         Route("/runs/{run_id}/message", post_message, methods=["POST"]),
         Route("/runs/{run_id}/steer", post_steer, methods=["POST"]),
+        Route("/runs/{run_id}/queue", get_queue, methods=["GET"]),
+        Route("/runs/{run_id}/queue", post_queue, methods=["POST"]),
+        Route("/runs/{run_id}/queue/{item_id}", delete_queue_item, methods=["DELETE"]),
+        Route("/runs/{run_id}/queue/{item_id}/promote", promote_queue_item, methods=["POST"]),
+        Route("/runs/{run_id}/busy-mode", post_busy_mode, methods=["POST"]),
         Route("/runs/{run_id}/subagents", list_subagents, methods=["GET"]),
         Route("/runs/{run_id}/subagents", spawn_subagent, methods=["POST"]),
         Route("/runs/{run_id}/subagents/mode", set_subagent_mode, methods=["POST"]),

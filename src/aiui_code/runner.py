@@ -20,6 +20,19 @@ from aiui_code.worktrees import WorktreeService
 
 
 @dataclass
+class QueuedMessage:
+    id: str
+    text: str
+    line_comments: list[dict[str, Any]] = field(default_factory=list)
+    mode: str | None = None
+    sender: str = "user"
+    created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
 class SubagentRecord:
     id: str
     run_id: str
@@ -68,11 +81,15 @@ class RunRecord:
     subagent_mode: str = "background"
     active_subagents: int = 0
     total_subagents: int = 0
+    busy_mode: str = "steer"
+    queued_count: int = 0
     steering_queue: list[str] = field(default_factory=list)
+    queued_messages: list[QueuedMessage] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
         d.pop("steering_queue", None)
+        d.pop("queued_messages", None)
         return d
 
 
@@ -185,6 +202,8 @@ class LocalCodeRunner:
         self._subagents: dict[str, dict[str, SubagentRecord]] = {}
         self._subagent_tasks: dict[str, asyncio.Task[Any]] = {}
         self._subagent_locks: dict[str, asyncio.Lock] = {}
+        self._active_agents: dict[str, Any] = {}
+        self._interrupt_controllers: dict[str, Any] = {}
         self._chdir_lock = asyncio.Lock()
 
     def list_runs(self, *, workspace_id: str | None = None) -> list[dict[str, Any]]:
@@ -206,6 +225,7 @@ class LocalCodeRunner:
         model: str = "",
         mode: str = "safe",
         subagent_mode: str = "background",
+        busy_mode: str = "steer",
         use_worktree: bool = True,
         title: str = "",
     ) -> RunRecord:
@@ -220,6 +240,9 @@ class LocalCodeRunner:
         clean_sub_mode = (subagent_mode or "background").strip().lower()
         if clean_sub_mode not in {"background", "foreground"}:
             raise ValueError(f"Unsupported subagent_mode: {subagent_mode!r}")
+        clean_busy_mode = (busy_mode or "steer").strip().lower()
+        if clean_busy_mode not in {"steer", "queue"}:
+            raise ValueError(f"Unsupported busy_mode: {busy_mode!r}")
 
         run_id = f"run_{uuid.uuid4().hex[:10]}"
         wt_slug = _prompt_slug(clean_prompt, run_id)
@@ -252,6 +275,7 @@ class LocalCodeRunner:
             updated_at=now,
             session_id=f"sess_{run_id[-8:]}",
             subagent_mode=clean_sub_mode,
+            busy_mode=clean_busy_mode,
         )
         self._runs[run_id] = rec
         self._subagents[run_id] = {}
@@ -269,24 +293,43 @@ class LocalCodeRunner:
         *,
         line_comments: list[dict[str, Any]] | None = None,
         mode: str | None = None,
+        delivery: str = "auto",
+        sender: str = "user",
     ) -> RunRecord:
         rec = self._runs.get(run_id)
         if rec is None:
             raise KeyError(f"Unknown run: {run_id!r}")
-        if mode is not None:
-            if mode not in {"safe", "plan", "auto"}:
-                raise ValueError(f"Unsupported mode: {mode!r}")
-            rec.mode = mode
+        if mode is not None and mode not in {"safe", "plan", "auto"}:
+            raise ValueError(f"Unsupported mode: {mode!r}")
+        clean_delivery = (delivery or "auto").strip().lower()
+        if clean_delivery not in {"auto", "steer", "queue"}:
+            raise ValueError(f"Unsupported delivery: {delivery!r}")
         prompt = format_line_comments_prompt(text, line_comments)
         if not prompt:
             raise ValueError("Message text or inline comments required")
 
-        # If a turn is currently running, queue as live steering instead of colliding.
+        # If a turn is currently running, follow the requested or configured busy policy:
+        #   - "steer": inject guidance live into the active agent turn
+        #   - "queue": wait for the current task to complete, then run FIFO
         active = self._tasks.get(run_id)
         if active is not None and not active.done():
-            await self.steer(run_id, prompt)
+            effective = rec.busy_mode if clean_delivery == "auto" else clean_delivery
+            if effective == "queue":
+                await self.queue_message(
+                    run_id,
+                    text,
+                    line_comments=line_comments,
+                    mode=mode,
+                    sender=sender,
+                )
+            else:
+                if mode is not None:
+                    rec.mode = mode
+                await self.steer(run_id, prompt, sender=sender)
             return rec
 
+        if mode is not None:
+            rec.mode = mode
         rec.status = "running"
         rec.error = ""
         rec.updated_at = datetime.now(timezone.utc).isoformat()
@@ -299,17 +342,158 @@ class LocalCodeRunner:
         self._launch_turn(rec, prompt)
         return rec
 
-    async def steer(self, run_id: str, instruction: str) -> dict[str, Any]:
+    def _publish_queue(self, rec: RunRecord) -> None:
+        rec.queued_count = len(rec.queued_messages)
+        rec.updated_at = datetime.now(timezone.utc).isoformat()
+        self.events.publish(
+            rec.id,
+            "queue.updated",
+            {
+                "busy_mode": rec.busy_mode,
+                "queued_count": rec.queued_count,
+                "queued": [q.to_dict() for q in rec.queued_messages],
+            },
+        )
+
+    def list_queue(self, run_id: str) -> dict[str, Any]:
+        rec = self._runs.get(run_id)
+        if rec is None:
+            raise KeyError(f"Unknown run: {run_id!r}")
+        return {
+            "run_id": run_id,
+            "busy_mode": rec.busy_mode,
+            "queued_count": len(rec.queued_messages),
+            "queued": [q.to_dict() for q in rec.queued_messages],
+        }
+
+    def set_busy_mode(self, run_id: str, busy_mode: str) -> RunRecord:
+        rec = self._runs.get(run_id)
+        if rec is None:
+            raise KeyError(f"Unknown run: {run_id!r}")
+        clean = (busy_mode or "").strip().lower()
+        if clean not in {"steer", "queue"}:
+            raise ValueError(f"Unsupported busy_mode: {busy_mode!r}")
+        rec.busy_mode = clean
+        self._publish_queue(rec)
+        return rec
+
+    async def queue_message(
+        self,
+        run_id: str,
+        text: str,
+        *,
+        line_comments: list[dict[str, Any]] | None = None,
+        mode: str | None = None,
+        sender: str = "user",
+    ) -> QueuedMessage:
+        rec = self._runs.get(run_id)
+        if rec is None:
+            raise KeyError(f"Unknown run: {run_id!r}")
+        if mode is not None and mode not in {"safe", "plan", "auto"}:
+            raise ValueError(f"Unsupported mode: {mode!r}")
+        prompt = format_line_comments_prompt(text, line_comments)
+        if not prompt:
+            raise ValueError("Queued message must not be empty")
+        item = QueuedMessage(
+            id=f"q_{uuid.uuid4().hex[:8]}",
+            text=prompt,
+            line_comments=list(line_comments or []),
+            mode=mode,
+            sender=(sender or "user").strip() or "user",
+        )
+        rec.queued_messages.append(item)
+        self._publish_queue(rec)
+
+        # If the agent is currently idle, start draining immediately.
+        active = self._tasks.get(run_id)
+        if active is None or active.done():
+            self._drain_next_queued(rec)
+        return item
+
+    def remove_queued_message(self, run_id: str, item_id: str) -> bool:
+        rec = self._runs.get(run_id)
+        if rec is None:
+            raise KeyError(f"Unknown run: {run_id!r}")
+        for idx, item in enumerate(rec.queued_messages):
+            if item.id == item_id:
+                rec.queued_messages.pop(idx)
+                self._publish_queue(rec)
+                return True
+        return False
+
+    async def promote_queued_message(self, run_id: str, item_id: str) -> dict[str, Any]:
+        rec = self._runs.get(run_id)
+        if rec is None:
+            raise KeyError(f"Unknown run: {run_id!r}")
+        found: QueuedMessage | None = None
+        for idx, item in enumerate(rec.queued_messages):
+            if item.id == item_id:
+                found = rec.queued_messages.pop(idx)
+                break
+        if found is None:
+            raise KeyError(f"Unknown queued message: {item_id!r}")
+        self._publish_queue(rec)
+        active = self._tasks.get(run_id)
+        if active is not None and not active.done():
+            res = await self.steer(run_id, found.text, sender=found.sender)
+            res["promoted_from"] = found.id
+            return res
+        await self.send_message(run_id, found.text, mode=found.mode, sender=found.sender)
+        return {"steered": True, "run_id": run_id, "promoted_from": found.id, "injected_live": False}
+
+    def _drain_next_queued(self, rec: RunRecord) -> bool:
+        if not rec.queued_messages:
+            return False
+        nxt = rec.queued_messages.pop(0)
+        if nxt.mode is not None:
+            rec.mode = nxt.mode
+        self._publish_queue(rec)
+        rec.status = "running"
+        rec.error = ""
+        rec.updated_at = datetime.now(timezone.utc).isoformat()
+        self._cancel_flags[rec.id] = asyncio.Event()
+        self.events.publish(
+            rec.id,
+            "message.user",
+            {
+                "text": nxt.text,
+                "line_comments": nxt.line_comments,
+                "from_queue": True,
+                "queue_id": nxt.id,
+            },
+        )
+        self._launch_turn(rec, nxt.text)
+        return True
+
+    async def steer(self, run_id: str, instruction: str, *, sender: str = "user") -> dict[str, Any]:
         rec = self._runs.get(run_id)
         if rec is None:
             raise KeyError(f"Unknown run: {run_id!r}")
         msg = (instruction or "").strip()
         if not msg:
             raise ValueError("Steering instruction must not be empty")
-        rec.steering_queue.append(msg)
+        injected_live = False
+        agent = self._active_agents.get(run_id)
+        if agent is not None and hasattr(agent, "steer"):
+            try:
+                agent.steer(msg)
+                injected_live = True
+            except Exception:
+                injected_live = False
+        if not injected_live:
+            rec.steering_queue.append(msg)
         rec.updated_at = datetime.now(timezone.utc).isoformat()
-        self.events.publish(run_id, "run.steered", {"instruction": msg})
-        return {"steered": True, "run_id": run_id, "queued": len(rec.steering_queue)}
+        self.events.publish(
+            run_id,
+            "run.steered",
+            {"instruction": msg, "sender": sender, "injected_live": injected_live},
+        )
+        return {
+            "steered": True,
+            "run_id": run_id,
+            "injected_live": injected_live,
+            "queued": len(rec.steering_queue),
+        }
 
     async def interrupt(self, run_id: str) -> dict[str, Any]:
         rec = self._runs.get(run_id)
@@ -318,6 +502,12 @@ class LocalCodeRunner:
         flag = self._cancel_flags.get(run_id)
         if flag:
             flag.set()
+        ic = self._interrupt_controllers.get(run_id)
+        if ic is not None and hasattr(ic, "request"):
+            try:
+                ic.request("user_cancel")
+            except Exception:
+                pass
         self.approvals.cancel_for_run(run_id)
         task = self._tasks.get(run_id)
         was_running = task is not None and not task.done()
@@ -689,6 +879,10 @@ class LocalCodeRunner:
 
             self.events.publish(rec.id, "message.completed", {"text": reply})
             await self._refresh_diff(rec)
+            if rec.queued_messages and not cancel.is_set():
+                # Drain the next queued follow-up task FIFO while keeping the run active.
+                self._drain_next_queued(rec)
+                return
             rec.status = "completed"
             rec.updated_at = datetime.now(timezone.utc).isoformat()
             self.events.publish(rec.id, "run.completed", rec.to_dict())
@@ -720,7 +914,13 @@ class LocalCodeRunner:
     ) -> str:
         """Deterministic zero-LLM engine for tests and offline UI verification."""
         self.events.publish(rec.id, "step.thinking", {"text": f"Analyzing workspace {rec.workspace_name}..."})
-        await asyncio.sleep(0.02)
+        if "[SLOW]" in prompt:
+            for _ in range(24):
+                if cancel.is_set():
+                    return ""
+                await asyncio.sleep(0.05)
+        else:
+            await asyncio.sleep(0.02)
         if cancel.is_set():
             return ""
 
@@ -1132,12 +1332,28 @@ class LocalCodeRunner:
                 "instructions": instructions,
                 "tools": tools,
                 "output": "silent",
+                "message_steering": True,
             }
+            ic = None
+            try:
+                from praisonaiagents.agent.interrupt import InterruptController
+
+                ic = InterruptController()
+                kwargs["interrupt_controller"] = ic
+            except Exception:
+                ic = None
             if rec.model:
                 kwargs["llm"] = rec.model
             agent = Agent(**kwargs)
-            result = agent.start(full_prompt)
-            return str(result or "")
+            self._active_agents[rec.id] = agent
+            if ic is not None:
+                self._interrupt_controllers[rec.id] = ic
+            try:
+                result = agent.start(full_prompt)
+                return str(result or "")
+            finally:
+                self._active_agents.pop(rec.id, None)
+                self._interrupt_controllers.pop(rec.id, None)
 
         out = await asyncio.to_thread(_invoke)
         if not cancel.is_set() and out:

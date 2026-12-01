@@ -10,7 +10,15 @@ import { TerminalPane } from './components/TerminalPane'
 import { WorkspaceSidebar } from './components/WorkspaceSidebar'
 import { DiffReviewPane } from './diff/DiffReviewPane'
 import { usePluginSocket } from './hooks/usePluginSocket'
-import type { CheckpointItem, DiffSummary, PendingApproval, RunEvent, RunRecord, SubagentRecord } from './types'
+import type {
+  CheckpointItem,
+  DiffSummary,
+  PendingApproval,
+  QueuedMessageItem,
+  RunEvent,
+  RunRecord,
+  SubagentRecord,
+} from './types'
 
 type RightTab = 'diff' | 'inbox' | 'terminal'
 type MobileTab = 'runs' | 'thread' | 'diff' | 'inbox'
@@ -19,6 +27,7 @@ function useRunStream(runId: string) {
   const [run, setRun] = useState<RunRecord | null>(null)
   const [events, setEvents] = useState<RunEvent[]>([])
   const [subagents, setSubagents] = useState<SubagentRecord[]>([])
+  const [queued, setQueued] = useState<QueuedMessageItem[]>([])
   const [diff, setDiff] = useState<DiffSummary | null>(null)
   const [checkpoints, setCheckpoints] = useState<CheckpointItem[]>([])
 
@@ -33,6 +42,7 @@ function useRunStream(runId: string) {
       setRun(detail.run)
       setEvents(detail.events)
       setSubagents(detail.subagents ?? [])
+      setQueued(detail.queued ?? [])
       setDiff(diffRes)
       setCheckpoints(cpRes.checkpoints)
     } catch {
@@ -54,6 +64,7 @@ function useRunStream(runId: string) {
       setRun(null)
       setEvents([])
       setSubagents([])
+      setQueued([])
       setDiff(null)
       setCheckpoints([])
       return
@@ -73,7 +84,13 @@ function useRunStream(runId: string) {
       const ev = raw as RunEvent
       if (!ev || typeof ev.seq !== 'number') return
       setEvents((prev) => (prev.some((x) => x.seq === ev.seq) ? prev : [...prev, ev]))
-      if (
+      if (ev.type === 'queue.updated') {
+        const qList = ev.payload.queued
+        if (Array.isArray(qList)) {
+          setQueued(qList as QueuedMessageItem[])
+        }
+        scheduleRefresh()
+      } else if (
         ev.type === 'run.completed' ||
         ev.type === 'run.failed' ||
         ev.type === 'run.interrupted' ||
@@ -86,7 +103,7 @@ function useRunStream(runId: string) {
     },
   })
 
-  return { run, events, subagents, diff, checkpoints, refresh }
+  return { run, events, subagents, queued, diff, checkpoints, refresh }
 }
 
 export function CodeWorkspacePage() {
@@ -345,6 +362,7 @@ export function CodeWorkspacePage() {
             run={primary.run}
             events={primary.events}
             subagents={primary.subagents}
+            queued={primary.queued}
             diff={primary.diff}
             checkpoints={primary.checkpoints}
             pendingApprovals={pendingCount}
@@ -428,6 +446,7 @@ export function CodeWorkspacePage() {
               run={secondary.run}
               events={secondary.events}
               subagents={secondary.subagents}
+              queued={secondary.queued}
               checkpoints={secondary.checkpoints}
               onRefresh={() => {
                 void secondary.refresh()
