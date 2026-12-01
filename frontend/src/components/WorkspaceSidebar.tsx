@@ -1,5 +1,19 @@
-import { useState, type MouseEvent } from 'react'
+import { useEffect, useState, type MouseEvent } from 'react'
+import { useCodeChrome } from '../chromeContext'
 import type { RunRecord, WorkspaceRecord } from '../types'
+import {
+  IconClose,
+  IconFolder,
+  IconFolderPlus,
+  IconInbox,
+  IconMoon,
+  IconPanelLeft,
+  IconPlus,
+  IconSearch,
+  IconSplit,
+  IconSun,
+  IconTerminal,
+} from './Icons'
 
 interface WorkspaceSidebarProps {
   workspaces: WorkspaceRecord[]
@@ -14,18 +28,30 @@ interface WorkspaceSidebarProps {
   onAddWorkspace: (path: string) => Promise<void>
   onRemoveWorkspace: (workspaceId: string) => Promise<void>
   onOpenInbox: () => void
+  onOpenTerminal: () => void
+  onToggleCollapse?: () => void
 }
 
-const STATUS_LABEL: Record<string, string> = {
-  running: 'Running',
-  completed: 'Done',
-  failed: 'Failed',
-  interrupted: 'Stopped',
+function detectDarkMode(): boolean {
+  if (typeof document === 'undefined') return true
+  const root = document.documentElement
+  if (root.classList.contains('dark')) return true
+  if (root.classList.contains('light')) return false
+  return root.dataset.theme !== 'light'
 }
 
-function shortBranch(branch: string): string {
-  if (!branch) return ''
-  return branch.replace(/^praisonai\//, '')
+function formatAge(iso: string): string {
+  if (!iso) return ''
+  const diffSec = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 1000))
+  if (Number.isNaN(diffSec)) return ''
+  if (diffSec < 60) return 'now'
+  const mins = Math.floor(diffSec / 60)
+  if (mins < 60) return `${mins}m`
+  const hrs = Math.floor(mins / 60)
+  if (hrs < 24) return `${hrs}h`
+  const days = Math.floor(hrs / 24)
+  if (days < 30) return `${days}d`
+  return `${Math.floor(days / 30)}mo`
 }
 
 export function WorkspaceSidebar({
@@ -41,11 +67,23 @@ export function WorkspaceSidebar({
   onAddWorkspace,
   onRemoveWorkspace,
   onOpenInbox,
+  onOpenTerminal,
+  onToggleCollapse,
 }: WorkspaceSidebarProps) {
+  const chrome = useCodeChrome()
   const [adding, setAdding] = useState(false)
   const [folderPath, setFolderPath] = useState('')
   const [filter, setFilter] = useState('')
+  const [showFilter, setShowFilter] = useState(false)
   const [err, setErr] = useState('')
+  const [isDark, setIsDark] = useState<boolean>(detectDarkMode)
+
+  useEffect(() => {
+    setIsDark(detectDarkMode())
+    const obs = new MutationObserver(() => setIsDark(detectDarkMode()))
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] })
+    return () => obs.disconnect()
+  }, [])
 
   const submitFolder = async () => {
     if (!folderPath.trim()) return
@@ -63,43 +101,100 @@ export function WorkspaceSidebar({
 
   return (
     <aside className="ac-sidebar" aria-label="Coding workspaces and tasks">
-      <div className="ac-sidebar-head">
+      <div className="ac-sidebar-brand">
         <button
           type="button"
-          className="ac-btn ac-btn-primary ac-btn-sm ac-flex-1"
+          className="ac-brand-btn"
+          onClick={() => onNewRun(workspaces[0]?.id)}
+          title="PraisonAI Code — New Task"
+        >
+          <span className="ac-logo-mark" aria-hidden="true">P</span>
+          <span className="ac-brand-title">Code</span>
+        </button>
+        <div className="ac-brand-actions">
+          <button
+            type="button"
+            className="ac-icon-btn"
+            aria-label="Search or run a command"
+            title="Command palette (⌘K)"
+            onClick={() => {
+              if (chrome) chrome.openPalette()
+              else setShowFilter((v) => !v)
+            }}
+          >
+            <IconSearch size={15} />
+          </button>
+          {onToggleCollapse && (
+            <button
+              type="button"
+              className="ac-icon-btn"
+              aria-label="Collapse sidebar"
+              title="Collapse sidebar"
+              onClick={onToggleCollapse}
+            >
+              <IconPanelLeft size={15} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <nav className="ac-sidebar-nav" aria-label="Primary actions">
+        <button
+          type="button"
+          className="ac-nav-item ac-nav-new"
           onClick={() => onNewRun(workspaces[0]?.id)}
           disabled={workspaces.length === 0}
         >
-          + New Task
+          <IconPlus size={15} />
+          <span>New Task</span>
         </button>
+
         <button
           type="button"
-          className={`ac-btn ac-btn-sm ${pendingApprovals > 0 ? 'ac-btn-attention' : ''}`}
+          className={`ac-nav-item ${pendingApprovals > 0 ? 'has-badge' : ''}`}
           onClick={onOpenInbox}
           aria-label="Agent Inbox"
         >
-          Inbox{pendingApprovals > 0 ? ` (${pendingApprovals})` : ''}
+          <IconInbox size={15} />
+          <span>Inbox</span>
+          {pendingApprovals > 0 && <span className="ac-nav-badge">{pendingApprovals}</span>}
         </button>
-      </div>
 
-      <div className="ac-sidebar-tools">
-        <input
-          type="search"
-          className="ac-input ac-input-sm"
-          placeholder="Filter tasks…"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          aria-label="Filter tasks"
-        />
+        <button
+          type="button"
+          className="ac-nav-item"
+          onClick={onOpenTerminal}
+          aria-label="Open Terminal"
+        >
+          <IconTerminal size={15} />
+          <span>Terminal</span>
+        </button>
+
         {allowWebAdd && !adding && (
           <button
             type="button"
-            className="ac-btn ac-btn-xs ac-w-full"
+            className="ac-nav-item"
             onClick={() => setAdding(true)}
           >
-            + Add Folder
+            <IconFolderPlus size={15} />
+            <span>Add Folder</span>
           </button>
         )}
+
+        {(showFilter || runs.length > 4) && (
+          <div className="ac-filter-wrap">
+            <IconSearch size={13} className="ac-filter-icon" />
+            <input
+              type="search"
+              className="ac-filter-input"
+              placeholder="Filter tasks…"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              aria-label="Filter tasks"
+            />
+          </div>
+        )}
+
         {allowWebAdd && adding && (
           <div className="ac-add-ws-form">
             <input
@@ -118,63 +213,71 @@ export function WorkspaceSidebar({
               <button type="button" className="ac-btn ac-btn-primary ac-btn-xs" onClick={() => void submitFolder()}>
                 Add
               </button>
-              <button type="button" className="ac-btn ac-btn-xs" onClick={() => setAdding(false)}>
+              <button type="button" className="ac-btn ac-btn-ghost ac-btn-xs" onClick={() => setAdding(false)}>
                 Cancel
               </button>
             </div>
             {err && <p className="ac-error" role="alert">{err}</p>}
           </div>
         )}
-      </div>
+      </nav>
 
       <div className="ac-ws-list">
+        <div className="ac-section-label">Projects</div>
         {workspaces.length === 0 && (
-          <div className="ac-empty">
-            No folders added yet. Click <strong>+ Add Folder</strong> above or run <code>aiui code serve --workspace .</code>.
+          <div className="ac-empty-sm">
+            No folders yet. Click <strong>Add Folder</strong> or run <code>aiui code serve --workspace .</code>.
           </div>
         )}
         {workspaces.map((ws) => {
           const wsRuns = runs.filter(
-            (r) => r.workspace_id === ws.id && (!q || r.title.toLowerCase().includes(q) || r.branch.toLowerCase().includes(q)),
+            (r) =>
+              r.workspace_id === ws.id &&
+              (!q || r.title.toLowerCase().includes(q) || r.branch.toLowerCase().includes(q)),
           )
           return (
             <section key={ws.id} className="ac-ws-group">
               <div className="ac-ws-header">
-                <div className="ac-ws-title" title={ws.path}>
+                <button
+                  type="button"
+                  className="ac-ws-title-btn"
+                  title={`${ws.path}${ws.branch ? ` (${ws.branch})` : ''} — Click to start a task`}
+                  onClick={() => onNewRun(ws.id)}
+                >
+                  <IconFolder size={14} className="ac-ws-icon" />
                   <span className="ac-ws-name">{ws.name}</span>
-                  {ws.branch && <span className="ac-chip">{ws.branch}</span>}
-                </div>
-                <div className="ac-btn-row">
+                  {ws.branch && <span className="ac-ws-branch">{ws.branch}</span>}
+                </button>
+                <div className="ac-ws-actions">
                   <button
                     type="button"
-                    className="ac-icon-btn"
+                    className="ac-icon-btn ac-icon-btn-sm"
                     aria-label={`New task in ${ws.name}`}
                     title={`New task in ${ws.name}`}
                     onClick={() => onNewRun(ws.id)}
                   >
-                    +
+                    <IconPlus size={13} />
                   </button>
                   {allowWebAdd && (
                     <button
                       type="button"
-                      className="ac-icon-btn"
+                      className="ac-icon-btn ac-icon-btn-sm"
                       aria-label={`Remove workspace ${ws.name}`}
                       title={`Remove ${ws.name}`}
                       onClick={() => void onRemoveWorkspace(ws.id)}
                     >
-                      ×
+                      <IconClose size={13} />
                     </button>
                   )}
                 </div>
               </div>
-              {wsRuns.length === 0 ? (
-                <p className="ac-muted ac-ws-empty">{q ? 'No matching tasks' : 'No tasks yet'}</p>
-              ) : (
+
+              {wsRuns.length > 0 && (
                 <ul className="ac-run-list">
                   {wsRuns.map((run) => {
                     const isActive = run.id === activeRunId
                     const isSplit = run.id === splitRunId
-                    const br = shortBranch(run.branch)
+                    const age = formatAge(run.updated_at || run.created_at)
                     return (
                       <li key={run.id} className="ac-run-li">
                         <button
@@ -186,41 +289,40 @@ export function WorkspaceSidebar({
                           <div className="ac-run-row">
                             <span className={`ac-dot ac-dot-${run.status}`} aria-hidden="true" />
                             <span className="ac-run-title">{run.title}</span>
-                            <span className={`ac-status-pill is-${run.status}`}>
-                              {STATUS_LABEL[run.status] ?? run.status}
-                            </span>
+                            {age && <span className="ac-run-age">{age}</span>}
                           </div>
-                          <div className="ac-run-meta">
-                            <span className="ac-meta-tag">{run.engine}</span>
-                            {br && <span className="ac-meta-branch" title={run.branch}>{br}</span>}
-                            {(run.additions > 0 || run.deletions > 0) && (
-                              <span className="ac-meta-diff">
-                                <span className="ac-add">+{run.additions}</span>
-                                <span className="ac-del">-{run.deletions}</span>
-                              </span>
-                            )}
-                          </div>
+                          {(run.additions > 0 || run.deletions > 0 || run.engine !== 'praisonai') && (
+                            <div className="ac-run-meta">
+                              <span>{run.engine}</span>
+                              {(run.additions > 0 || run.deletions > 0) && (
+                                <span className="ac-meta-diff">
+                                  <span className="ac-add">+{run.additions}</span>
+                                  <span className="ac-del">-{run.deletions}</span>
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </button>
                         <div className="ac-run-hover-actions">
                           {activeRunId && activeRunId !== run.id && (
                             <button
                               type="button"
-                              className="ac-icon-btn"
+                              className="ac-icon-btn ac-icon-btn-sm"
                               aria-label={`Compare ${run.title} side by side`}
                               title="Compare side-by-side"
                               onClick={() => onSelectRun(run.id, true)}
                             >
-                              ◫
+                              <IconSplit size={13} />
                             </button>
                           )}
                           <button
                             type="button"
-                            className="ac-icon-btn"
+                            className="ac-icon-btn ac-icon-btn-sm"
                             aria-label={`Delete task ${run.title}`}
                             title="Delete task"
                             onClick={() => void onDeleteRun(run.id)}
                           >
-                            ×
+                            <IconClose size={13} />
                           </button>
                         </div>
                       </li>
@@ -232,6 +334,27 @@ export function WorkspaceSidebar({
           )
         })}
       </div>
+
+      <footer className="ac-sidebar-foot">
+        {chrome && (
+          <button
+            type="button"
+            className="ac-foot-btn"
+            onClick={() => {
+              chrome.toggleColorMode()
+              setIsDark(detectDarkMode())
+            }}
+            aria-pressed={isDark}
+            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+            title={isDark ? 'Switch to Light theme' : 'Switch to Dark theme'}
+          >
+            {isDark ? <IconMoon size={14} /> : <IconSun size={14} />}
+            <span>{isDark ? 'Dark' : 'Light'}</span>
+          </button>
+        )}
+        <span className="ac-foot-status">Local</span>
+        {chrome && <chrome.Slot name="header:right" className="ac-topbar-slot" />}
+      </footer>
     </aside>
   )
 }

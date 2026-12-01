@@ -44,7 +44,7 @@ class CodePlugin:
                 "icon": "terminal",
                 "group": "Code",
                 "order": 150,
-                "layout": "full",
+                "layout": "full-bleed",
                 "description": "Multi-agent coding workspaces, isolated worktrees, diff review, and approvals",
             }
         ]

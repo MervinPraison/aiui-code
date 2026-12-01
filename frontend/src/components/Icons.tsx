@@ -1,0 +1,224 @@
+import type { SVGProps } from 'react'
+
+type IconProps = SVGProps<SVGSVGElement> & { size?: number }
+
+function base(size = 15, props: SVGProps<SVGSVGElement> = {}) {
+  return {
+    width: size,
+    height: size,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.75,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    'aria-hidden': true,
+    ...props,
+  }
+}
+
+export function IconPlus({ size, ...p }: IconProps) {
+  return (
+    <svg {...base(size, p)}>
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  )
+}
+
+export function IconSearch({ size, ...p }: IconProps) {
+  return (
+    <svg {...base(size, p)}>
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
+    </svg>
+  )
+}
+
+export function IconInbox({ size, ...p }: IconProps) {
+  return (
+    <svg {...base(size, p)}>
+      <path d="M4 13h4l2 3h4l2-3h4" />
+      <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
+    </svg>
+  )
+}
+
+export function IconFolder({ size, ...p }: IconProps) {
+  return (
+    <svg {...base(size, p)}>
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    </svg>
+  )
+}
+
+export function IconFolderPlus({ size, ...p }: IconProps) {
+  return (
+    <svg {...base(size, p)}>
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+      <path d="M12 11v6M9 14h6" />
+    </svg>
+  )
+}
+
+export function IconTerminal({ size, ...p }: IconProps) {
+  return (
+    <svg {...base(size, p)}>
+      <path d="m5 8 5 4-5 4M12 16h7" />
+    </svg>
+  )
+}
+
+export function IconFileDiff({ size, ...p }: IconProps) {
+  return (
+    <svg {...base(size, p)}>
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <path d="M14 2v6h6M12 11v4M10 13h4M10 17h4" />
+    </svg>
+  )
+}
+
+export function IconGitBranch({ size, ...p }: IconProps) {
+  return (
+    <svg {...base(size, p)}>
+      <circle cx="6" cy="6" r="2.5" />
+      <circle cx="18" cy="8" r="2.5" />
+      <circle cx="6" cy="18" r="2.5" />
+      <path d="M6 8.5v7M18 10.5c0 4-3 5.5-9.5 6" />
+    </svg>
+  )
+}
+
+export function IconPanelLeft({ size, ...p }: IconProps) {
+  return (
+    <svg {...base(size, p)}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M9 4v16" />
+    </svg>
+  )
+}
+
+export function IconPanelRight({ size, ...p }: IconProps) {
+  return (
+    <svg {...base(size, p)}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M15 4v16" />
+    </svg>
+  )
+}
+
+export function IconSun({ size, ...p }: IconProps) {
+  return (
+    <svg {...base(size, p)}>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+    </svg>
+  )
+}
+
+export function IconMoon({ size, ...p }: IconProps) {
+  return (
+    <svg {...base(size, p)}>
+      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+    </svg>
+  )
+}
+
+export function IconArrowUp({ size, ...p }: IconProps) {
+  return (
+    <svg {...base(size, p)}>
+      <path d="M12 19V5M5 12l7-7 7 7" />
+    </svg>
+  )
+}
+
+export function IconChevronRight({ size, ...p }: IconProps) {
+  return (
+    <svg {...base(size, p)}>
+      <path d="m9 6 6 6-6 6" />
+    </svg>
+  )
+}
+
+export function IconClose({ size, ...p }: IconProps) {
+  return (
+    <svg {...base(size, p)}>
+      <path d="M18 6 6 18M6 6l12 12" />
+    </svg>
+  )
+}
+
+export function IconSplit({ size, ...p }: IconProps) {
+  return (
+    <svg {...base(size, p)}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M12 4v16" />
+    </svg>
+  )
+}
+
+export function IconCopy({ size, ...p }: IconProps) {
+  return (
+    <svg {...base(size, p)}>
+      <rect x="9" y="9" width="11" height="11" rx="2" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </svg>
+  )
+}
+
+export function IconSliders({ size, ...p }: IconProps) {
+  return (
+    <svg {...base(size, p)}>
+      <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 12h4M18 16h4" />
+    </svg>
+  )
+}
+
+export function IconCode({ size, ...p }: IconProps) {
+  return (
+    <svg {...base(size, p)}>
+      <path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" />
+    </svg>
+  )
+}
+
+export function IconBug({ size, ...p }: IconProps) {
+  return (
+    <svg {...base(size, p)}>
+      <rect x="8" y="7" width="8" height="12" rx="4" />
+      <path d="M9 7V5a3 3 0 0 1 6 0v2M4 11h4M16 11h4M4 15h4M16 15h4M5 7l3 2M19 7l-3 2" />
+    </svg>
+  )
+}
+
+export function IconPlan({ size, ...p }: IconProps) {
+  return (
+    <svg {...base(size, p)}>
+      <path d="M8 6h12M8 12h12M8 18h12M3.5 6h.01M3.5 12h.01M3.5 18h.01" />
+    </svg>
+  )
+}
+
+export function IconCheck({ size, ...p }: IconProps) {
+  return (
+    <svg {...base(size, p)}>
+      <path d="m5 13 4 4L19 7" />
+    </svg>
+  )
+}
+
+export function IconRefresh({ size, ...p }: IconProps) {
+  return (
+    <svg {...base(size, p)}>
+      <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" />
+      <path d="M21 3v5h-5" />
+    </svg>
+  )
+}
+
+export function IconStop({ size, ...p }: IconProps) {
+  return (
+    <svg {...base(size, p)}>
+      <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}

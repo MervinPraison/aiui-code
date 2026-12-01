@@ -2,6 +2,16 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Markdown, notify } from '@aiui/sdk'
 import { codeApi } from '../api'
 import type { CheckpointItem, RunEvent, RunRecord } from '../types'
+import {
+  IconArrowUp,
+  IconCode,
+  IconCopy,
+  IconFileDiff,
+  IconPanelLeft,
+  IconPanelRight,
+  IconRefresh,
+  IconStop,
+} from './Icons'
 
 interface RunThreadProps {
   run: RunRecord
@@ -9,6 +19,10 @@ interface RunThreadProps {
   checkpoints: CheckpointItem[]
   onRefresh: () => void
   onOpenDiff?: () => void
+  sidebarOpen?: boolean
+  onToggleSidebar?: () => void
+  inspectorOpen?: boolean
+  onToggleInspector?: () => void
 }
 
 const MODE_LABELS: Record<string, string> = {
@@ -43,7 +57,17 @@ function summarizeToolEvent(ev: RunEvent): { title: string; badge: string } {
   return { title: out || `${tool} completed`, badge: ev.payload.approved === false ? 'Denied' : 'Done' }
 }
 
-export function RunThread({ run, events, checkpoints, onRefresh, onOpenDiff }: RunThreadProps) {
+export function RunThread({
+  run,
+  events,
+  checkpoints,
+  onRefresh,
+  onOpenDiff,
+  sidebarOpen = true,
+  onToggleSidebar,
+  inspectorOpen,
+  onToggleInspector,
+}: RunThreadProps) {
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const endRef = useRef<HTMLDivElement | null>(null)
@@ -147,174 +171,219 @@ export function RunThread({ run, events, checkpoints, onRefresh, onOpenDiff }: R
 
   return (
     <div className="ac-thread" data-testid={`run-thread-${run.id}`}>
-      <header className="ac-thread-head">
-        <div className="ac-thread-info" title={run.cwd}>
-          <div className="ac-thread-title-row">
-            <span className={`ac-dot ac-dot-${run.status}`} aria-hidden="true" />
-            <h3>{run.title}</h3>
-          </div>
-          <div className="ac-thread-chips">
-            <span className="ac-chip">{run.workspace_name}</span>
-            <span className="ac-chip">{run.engine}</span>
-            {run.branch && <span className="ac-chip ac-chip-mono">{run.branch.replace(/^praisonai\//, '')}</span>}
-            <span className="ac-chip">{MODE_LABELS[run.mode] ?? run.mode}</span>
-            {run.is_worktree && <span className="ac-chip">Isolated copy</span>}
-          </div>
+      <header className="ac-canvas-bar">
+        <div className="ac-canvas-bar-left" title={run.cwd}>
+          {!sidebarOpen && onToggleSidebar && (
+            <button
+              type="button"
+              className="ac-icon-btn"
+              aria-label="Show sidebar"
+              title="Show sidebar"
+              onClick={onToggleSidebar}
+            >
+              <IconPanelLeft size={15} />
+            </button>
+          )}
+          <span className="ac-crumb-ws">{run.workspace_name}</span>
+          <span className="ac-crumb-sep" aria-hidden="true">/</span>
+          <span className={`ac-dot ac-dot-${run.status}`} aria-hidden="true" />
+          <h3 className="ac-crumb-title">{run.title}</h3>
         </div>
-        <div className="ac-btn-row">
+        <div className="ac-canvas-bar-right">
           {(run.status === 'failed' || run.status === 'interrupted') && (
-            <button type="button" className="ac-btn ac-btn-primary ac-btn-xs" disabled={busy} onClick={() => void handleRetry()}>
-              Retry
+            <button
+              type="button"
+              className="ac-bar-btn"
+              disabled={busy}
+              onClick={() => void handleRetry()}
+            >
+              <IconRefresh size={13} />
+              <span>Retry</span>
             </button>
           )}
           <button
             type="button"
-            className="ac-btn ac-btn-xs"
+            className="ac-bar-btn"
             title="Copy terminal attach command for this task"
             onClick={() => void handleCopyCli()}
           >
-            Copy CLI
+            <IconCopy size={13} />
+            <span>Copy CLI</span>
           </button>
           {onOpenDiff && (
-            <button type="button" className="ac-btn ac-btn-xs" onClick={onOpenDiff}>
-              Changes ({run.changed_files})
+            <button type="button" className="ac-bar-btn" onClick={onOpenDiff}>
+              <IconFileDiff size={13} />
+              <span>Changes ({run.changed_files})</span>
+              {(run.additions > 0 || run.deletions > 0) && (
+                <span className="ac-meta-diff">
+                  <span className="ac-add">+{run.additions}</span>
+                  <span className="ac-del">-{run.deletions}</span>
+                </span>
+              )}
             </button>
           )}
           {run.status === 'running' && (
-            <button type="button" className="ac-btn ac-btn-danger ac-btn-xs" onClick={() => void handleStop()}>
-              Stop
+            <button type="button" className="ac-bar-btn is-danger" onClick={() => void handleStop()}>
+              <IconStop size={12} />
+              <span>Stop</span>
+            </button>
+          )}
+          {onToggleInspector && (
+            <button
+              type="button"
+              className={`ac-icon-btn ${inspectorOpen ? 'is-active' : ''}`}
+              aria-label={inspectorOpen ? 'Hide inspector panel' : 'Show inspector panel'}
+              title={inspectorOpen ? 'Hide inspector' : 'Show inspector'}
+              onClick={onToggleInspector}
+            >
+              <IconPanelRight size={15} />
             </button>
           )}
         </div>
       </header>
 
-      {checkpoints.length > 0 && (
-        <div className="ac-checkpoints" aria-label="Checkpoints">
-          <span className="ac-muted">Saved snapshots:</span>
-          {checkpoints.slice(0, 5).map((cp) => (
-            <button
-              key={cp.id}
-              type="button"
-              className="ac-btn ac-btn-xs"
-              title={`Restore ${cp.message || cp.id}`}
-              onClick={() => void handleRestore(cp.id)}
-            >
-              Undo to {cp.id.slice(0, 8)}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="ac-events-scroll">
+        <div className="ac-events-inner">
+          <div className="ac-run-subbar">
+            <span className="ac-sub-tag">{run.engine}</span>
+            {run.branch && <span className="ac-sub-tag ac-mono">{run.branch.replace(/^praisonai\//, '')}</span>}
+            <span className="ac-sub-tag">{MODE_LABELS[run.mode] ?? run.mode}</span>
+            {run.is_worktree && <span className="ac-sub-tag">Isolated worktree</span>}
+            {checkpoints.length > 0 && (
+              <span className="ac-sub-snapshots" aria-label="Checkpoints">
+                {checkpoints.slice(0, 3).map((cp) => (
+                  <button
+                    key={cp.id}
+                    type="button"
+                    className="ac-undo-pill"
+                    title={`Restore ${cp.message || cp.id}`}
+                    onClick={() => void handleRestore(cp.id)}
+                  >
+                    Undo {cp.id.slice(0, 7)}
+                  </button>
+                ))}
+              </span>
+            )}
+          </div>
 
-      <div className="ac-events">
-        {events.map((ev) => {
-          if (ev.type === 'message.user') {
-            return (
-              <div key={ev.seq} className="ac-msg ac-msg-user">
-                <div className="ac-msg-label">You</div>
-                <div className="ac-user-text">{String(ev.payload.text || '')}</div>
-              </div>
-            )
-          }
-          if (ev.type === 'message.completed') {
-            return (
-              <div key={ev.seq} className="ac-msg ac-msg-assistant">
-                <div className="ac-msg-label">{run.engine}</div>
-                <Markdown>{String(ev.payload.text || '')}</Markdown>
-              </div>
-            )
-          }
-          if (ev.type === 'step.thinking') {
-            return (
-              <details key={ev.seq} className="ac-step">
-                <summary>
-                  <span className="ac-step-badge">Status</span>
-                  <span>{String(ev.payload.text || 'Working…')}</span>
-                </summary>
-              </details>
-            )
-          }
-          if (ev.type === 'tool.call' || ev.type === 'tool.result') {
-            const info = summarizeToolEvent(ev)
-            return (
-              <details key={ev.seq} className="ac-step">
-                <summary>
-                  <span className="ac-step-badge">{info.badge}</span>
-                  <span>{info.title}</span>
-                </summary>
-                <pre className="ac-pre ac-step-json">{JSON.stringify(ev.payload, null, 2)}</pre>
-              </details>
-            )
-          }
-          if (ev.type === 'run.steered') {
-            return (
-              <div key={ev.seq} className="ac-banner">
-                Live guidance queued: {String(ev.payload.instruction || '')}
-              </div>
-            )
-          }
-          if (ev.type === 'run.failed') {
-            return (
-              <div key={ev.seq} className="ac-error-card" role="alert">
-                <div>
-                  <strong>Task could not complete</strong>
-                  <p>{String(ev.payload.error || 'Unknown error')}</p>
+          {events.map((ev) => {
+            if (ev.type === 'message.user') {
+              return (
+                <div key={ev.seq} className="ac-prose-user">
+                  <div className="ac-user-text">{String(ev.payload.text || '')}</div>
                 </div>
-                <button
-                  type="button"
-                  className="ac-btn ac-btn-primary ac-btn-xs"
-                  disabled={busy}
-                  onClick={() => void handleRetry()}
-                >
-                  Retry Task
-                </button>
-              </div>
-            )
-          }
-          return null
-        })}
+              )
+            }
+            if (ev.type === 'message.completed') {
+              return (
+                <article key={ev.seq} className="ac-prose-assistant">
+                  <Markdown>{String(ev.payload.text || '')}</Markdown>
+                </article>
+              )
+            }
+            if (ev.type === 'step.thinking') {
+              return (
+                <div key={ev.seq} className="ac-step-inline">
+                  <span className="ac-step-tag">Status</span>
+                  <span>{String(ev.payload.text || 'Working…')}</span>
+                </div>
+              )
+            }
+            if (ev.type === 'tool.call' || ev.type === 'tool.result') {
+              const info = summarizeToolEvent(ev)
+              return (
+                <details key={ev.seq} className="ac-step-details">
+                  <summary>
+                    <IconCode size={13} className="ac-step-icon" />
+                    <span className="ac-step-tag">{info.badge}</span>
+                    <span className="ac-step-title">{info.title}</span>
+                  </summary>
+                  <pre className="ac-pre ac-step-json">{JSON.stringify(ev.payload, null, 2)}</pre>
+                </details>
+              )
+            }
+            if (ev.type === 'run.steered') {
+              return (
+                <div key={ev.seq} className="ac-banner">
+                  Live guidance queued: {String(ev.payload.instruction || '')}
+                </div>
+              )
+            }
+            if (ev.type === 'run.failed') {
+              return (
+                <div key={ev.seq} className="ac-error-card" role="alert">
+                  <div>
+                    <strong>Task could not complete</strong>
+                    <p>{String(ev.payload.error || 'Unknown error')}</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="ac-btn ac-btn-primary ac-btn-xs"
+                    disabled={busy}
+                    onClick={() => void handleRetry()}
+                  >
+                    Retry Task
+                  </button>
+                </div>
+              )
+            }
+            return null
+          })}
 
-        {run.status === 'running' && !streamingText && (
-          <div className="ac-working-pill" role="status">
-            <span className="ac-dot ac-dot-running" aria-hidden="true" />
-            <span>{run.engine} is working…</span>
-          </div>
-        )}
+          {run.status === 'running' && !streamingText && (
+            <div className="ac-working-pill" role="status">
+              <span className="ac-dot ac-dot-running" aria-hidden="true" />
+              <span>{run.engine} is working…</span>
+            </div>
+          )}
 
-        {streamingText && (
-          <div className="ac-msg ac-msg-assistant ac-msg-streaming" data-testid="streaming-message">
-            <div className="ac-msg-label">{run.engine} · responding…</div>
-            <Markdown>{streamingText}</Markdown>
-          </div>
-        )}
+          {streamingText && (
+            <article className="ac-prose-assistant is-streaming" data-testid="streaming-message">
+              <Markdown>{streamingText}</Markdown>
+            </article>
+          )}
 
-        {run.mode === 'plan' && run.status === 'completed' && (
-          <div className="ac-plan-banner" data-testid="plan-approve-banner">
-            <span>Plan is ready for your approval.</span>
-            <button
-              type="button"
-              className="ac-btn ac-btn-primary ac-btn-xs"
-              disabled={busy}
-              onClick={() => void handleApprovePlan()}
-            >
-              Approve Plan &amp; Execute
-            </button>
-          </div>
-        )}
-        <div ref={endRef} />
+          {run.mode === 'plan' && run.status === 'completed' && (
+            <div className="ac-plan-banner" data-testid="plan-approve-banner">
+              <span>Plan is ready for your approval.</span>
+              <button
+                type="button"
+                className="ac-btn ac-btn-primary ac-btn-xs"
+                disabled={busy}
+                onClick={() => void handleApprovePlan()}
+              >
+                Approve Plan &amp; Execute
+              </button>
+            </div>
+          )}
+          <div ref={endRef} />
+        </div>
       </div>
 
-      <form className="ac-composer" onSubmit={(e) => void handleSubmit(e)}>
-        <input
-          type="text"
-          className="ac-input"
-          placeholder={run.status === 'running' ? 'Guide this agent mid-flight…' : 'Ask a follow-up or request a change…'}
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-        />
-        <button type="submit" className="ac-btn ac-btn-primary" disabled={busy || !input.trim()}>
-          {run.status === 'running' ? 'Guide' : 'Send'}
-        </button>
-      </form>
+      <div className="ac-thread-composer-wrap">
+        <form className="ac-thread-composer" onSubmit={(e) => void handleSubmit(e)}>
+          <input
+            type="text"
+            className="ac-thread-input"
+            placeholder={
+              run.status === 'running'
+                ? 'Guide this agent mid-flight…'
+                : 'Ask anything, follow up, or request a change…'
+            }
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+          />
+          <button
+            type="submit"
+            className="ac-send-circle"
+            aria-label={run.status === 'running' ? 'Guide' : 'Send'}
+            title={run.status === 'running' ? 'Send guidance' : 'Send follow-up'}
+            disabled={busy || !input.trim()}
+          >
+            <IconArrowUp size={15} />
+          </button>
+        </form>
+      </div>
     </div>
   )
 }

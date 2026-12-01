@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { notifications, notify, useLiveData } from '@aiui/sdk'
 import { codeApi } from './api'
+import { IconClose, IconFileDiff, IconInbox, IconPanelLeft, IconTerminal } from './components/Icons'
 import { InboxDrawer } from './components/InboxDrawer'
 import { NewRunModal } from './components/NewRunModal'
 import { NewTaskComposer } from './components/NewTaskComposer'
@@ -112,11 +113,14 @@ export function CodeWorkspacePage() {
 
   const [activeRunId, setActiveRunId] = useState('')
   const [composerWsId, setComposerWsId] = useState('')
+  const [composerNonce, setComposerNonce] = useState(0)
   const [splitRunId, setSplitRunId] = useState('')
   const [rightTab, setRightTab] = useState<RightTab>('diff')
   const [mobileTab, setMobileTab] = useState<MobileTab>('thread')
   const [modalWsId, setModalWsId] = useState<string | null>(null)
-  const [showInspector, setShowInspector] = useState(true)
+  const [sidebarOpen, setSidebarOpen] = useState(true)
+  // Clean Cursor/Claude welcome canvas: hide empty inspector until a task is active or user opens Inbox/Terminal.
+  const [showInspector, setShowInspector] = useState(false)
 
   const refreshersRef = useRef({
     workspaces: wsData.refresh,
@@ -168,6 +172,7 @@ export function CodeWorkspacePage() {
               const p = ev.payload
               if (typeof p.run_id === 'string' && p.run_id) {
                 setActiveRunId(p.run_id)
+                setShowInspector(true)
                 setMobileTab('thread')
               }
               if (p.clear_split === true) {
@@ -183,6 +188,7 @@ export function CodeWorkspacePage() {
               if (p.open_new_run === true) {
                 const wsTarget = typeof p.workspace_id === 'string' && p.workspace_id ? p.workspace_id : ''
                 setActiveRunId('')
+                setShowInspector(false)
                 if (wsTarget) setComposerWsId(wsTarget)
                 setMobileTab('thread')
               }
@@ -214,6 +220,7 @@ export function CodeWorkspacePage() {
     const onNew = () => {
       setActiveRunId('')
       setSplitRunId('')
+      setShowInspector(false)
       setMobileTab('thread')
     }
     const onInbox = () => {
@@ -237,6 +244,7 @@ export function CodeWorkspacePage() {
       setSplitRunId((prev) => (prev === runId ? '' : runId))
     } else {
       setActiveRunId(runId)
+      setShowInspector(true)
       if (splitRunId === runId) setSplitRunId('')
     }
     setMobileTab('thread')
@@ -244,7 +252,10 @@ export function CodeWorkspacePage() {
 
   const handleDeleteRun = async (runId: string) => {
     await codeApi.deleteRun(runId)
-    if (activeRunId === runId) setActiveRunId('')
+    if (activeRunId === runId) {
+      setActiveRunId('')
+      setShowInspector(false)
+    }
     if (splitRunId === runId) setSplitRunId('')
     await runsData.refresh()
   }
@@ -260,6 +271,7 @@ export function CodeWorkspacePage() {
     const created = await codeApi.createRun(payload)
     await runsData.refresh()
     setActiveRunId(created.id)
+    setShowInspector(true)
     setMobileTab('thread')
   }
 
@@ -276,15 +288,23 @@ export function CodeWorkspacePage() {
   const openInlineNewTask = (wsId?: string) => {
     setActiveRunId('')
     setSplitRunId('')
+    setShowInspector(false)
+    setComposerNonce((n) => n + 1)
     if (wsId) setComposerWsId(wsId)
     setMobileTab('thread')
   }
 
+  const shellClasses = [
+    'ac-shell',
+    `ac-mobile-${mobileTab}`,
+    !sidebarOpen ? 'ac-sidebar-collapsed' : '',
+    !showInspector ? 'ac-inspector-hidden' : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+
   return (
-    <div
-      className={`ac-shell ac-mobile-${mobileTab} ${showInspector ? '' : 'ac-inspector-collapsed'}`}
-      data-testid="aiui-code-workspace"
-    >
+    <div className={shellClasses} data-testid="aiui-code-workspace">
       <nav className="ac-mobile-tabs" aria-label="Workspace sections">
         {(['runs', 'thread', 'diff', 'inbox'] as const).map((tab) => (
           <button
@@ -310,26 +330,34 @@ export function CodeWorkspacePage() {
         ))}
       </nav>
 
-      <div className="ac-col-sidebar">
-        <WorkspaceSidebar
-          workspaces={workspaces}
-          runs={runs}
-          allowWebAdd={allowWebAdd}
-          activeRunId={activeRunId}
-          splitRunId={splitRunId}
-          pendingApprovals={pendingCount}
-          onSelectRun={handleSelectRun}
-          onDeleteRun={handleDeleteRun}
-          onNewRun={openInlineNewTask}
-          onAddWorkspace={handleAddWorkspace}
-          onRemoveWorkspace={handleRemoveWorkspace}
-          onOpenInbox={() => {
-            setRightTab('inbox')
-            setShowInspector(true)
-            setMobileTab('inbox')
-          }}
-        />
-      </div>
+      {sidebarOpen && (
+        <div className="ac-col-sidebar">
+          <WorkspaceSidebar
+            workspaces={workspaces}
+            runs={runs}
+            allowWebAdd={allowWebAdd}
+            activeRunId={activeRunId}
+            splitRunId={splitRunId}
+            pendingApprovals={pendingCount}
+            onSelectRun={handleSelectRun}
+            onDeleteRun={handleDeleteRun}
+            onNewRun={openInlineNewTask}
+            onAddWorkspace={handleAddWorkspace}
+            onRemoveWorkspace={handleRemoveWorkspace}
+            onOpenInbox={() => {
+              setRightTab('inbox')
+              setShowInspector(true)
+              setMobileTab('inbox')
+            }}
+            onOpenTerminal={() => {
+              setRightTab('terminal')
+              setShowInspector(true)
+              setMobileTab('diff')
+            }}
+            onToggleCollapse={() => setSidebarOpen(false)}
+          />
+        </div>
+      )}
 
       <main className={`ac-col-main ${splitRunId ? 'is-split' : ''}`}>
         {primary.run ? (
@@ -337,6 +365,10 @@ export function CodeWorkspacePage() {
             run={primary.run}
             events={primary.events}
             checkpoints={primary.checkpoints}
+            sidebarOpen={sidebarOpen}
+            onToggleSidebar={() => setSidebarOpen((v) => !v)}
+            inspectorOpen={showInspector}
+            onToggleInspector={() => setShowInspector((v) => !v)}
             onRefresh={() => {
               void primary.refresh()
               void runsData.refresh()
@@ -348,19 +380,53 @@ export function CodeWorkspacePage() {
             }}
           />
         ) : (
-          <NewTaskComposer
-            workspaces={workspaces}
-            engines={engines}
-            defaultWorkspaceId={composerWsId || workspaces[0]?.id}
-            onCreate={handleCreateRun}
-          />
+          <div className="ac-welcome-shell">
+            <header className="ac-canvas-bar ac-canvas-bar-minimal">
+              <div className="ac-canvas-bar-left">
+                {!sidebarOpen && (
+                  <button
+                    type="button"
+                    className="ac-icon-btn"
+                    aria-label="Show sidebar"
+                    title="Show sidebar"
+                    onClick={() => setSidebarOpen(true)}
+                  >
+                    <IconPanelLeft size={15} />
+                  </button>
+                )}
+                <span className="ac-session-label">New session</span>
+              </div>
+              <div className="ac-canvas-bar-right">
+                {pendingCount > 0 && (
+                  <button
+                    type="button"
+                    className="ac-bar-btn is-attention"
+                    onClick={() => {
+                      setRightTab('inbox')
+                      setShowInspector(true)
+                    }}
+                  >
+                    <IconInbox size={13} />
+                    <span>Inbox ({pendingCount})</span>
+                  </button>
+                )}
+              </div>
+            </header>
+            <NewTaskComposer
+              key={composerNonce}
+              workspaces={workspaces}
+              engines={engines}
+              defaultWorkspaceId={composerWsId || workspaces[0]?.id}
+              onCreate={handleCreateRun}
+            />
+          </div>
         )}
 
         {splitRunId && secondary.run && (
           <div className="ac-split-pane">
             <div className="ac-split-bar">
               <span>Comparing: {secondary.run.title}</span>
-              <button type="button" className="ac-btn ac-btn-xs" onClick={() => setSplitRunId('')}>
+              <button type="button" className="ac-btn ac-btn-ghost ac-btn-xs" onClick={() => setSplitRunId('')}>
                 Close split
               </button>
             </div>
@@ -377,7 +443,7 @@ export function CodeWorkspacePage() {
         )}
       </main>
 
-      {showInspector ? (
+      {showInspector && (
         <section className="ac-col-right" aria-label="Changes, Inbox, and Terminal">
           <div className="ac-right-tabs" role="tablist">
             <div className="ac-tab-group">
@@ -388,7 +454,8 @@ export function CodeWorkspacePage() {
                 className={`ac-tab ${rightTab === 'diff' ? 'is-active' : ''}`}
                 onClick={() => setRightTab('diff')}
               >
-                Changes{primary.run ? ` (${primary.run.changed_files})` : ''}
+                <IconFileDiff size={13} />
+                <span>Changes{primary.run ? ` (${primary.run.changed_files})` : ''}</span>
               </button>
               <button
                 type="button"
@@ -397,7 +464,8 @@ export function CodeWorkspacePage() {
                 className={`ac-tab ${rightTab === 'inbox' ? 'is-active' : ''}`}
                 onClick={() => setRightTab('inbox')}
               >
-                Inbox{pendingCount > 0 ? ` (${pendingCount})` : ''}
+                <IconInbox size={13} />
+                <span>Inbox{pendingCount > 0 ? ` (${pendingCount})` : ''}</span>
               </button>
               <button
                 type="button"
@@ -406,17 +474,18 @@ export function CodeWorkspacePage() {
                 className={`ac-tab ${rightTab === 'terminal' ? 'is-active' : ''}`}
                 onClick={() => setRightTab('terminal')}
               >
-                Terminal
+                <IconTerminal size={13} />
+                <span>Terminal</span>
               </button>
             </div>
             <button
               type="button"
               className="ac-icon-btn"
               aria-label="Hide right panel"
-              title="Hide inspector panel"
+              title="Close inspector"
               onClick={() => setShowInspector(false)}
             >
-              ›
+              <IconClose size={14} />
             </button>
           </div>
 
@@ -438,7 +507,7 @@ export function CodeWorkspacePage() {
             {rightTab === 'diff' && !primary.run && (
               <div className="ac-empty-panel">
                 <strong>Live File Changes</strong>
-                <p>Start or select a task to inspect line-by-line diffs, add inline review comments, commit, or merge safely.</p>
+                <p>Select or start a task to review line-by-line diffs, comment inline, commit, or merge.</p>
               </div>
             )}
             {rightTab === 'inbox' && (
@@ -462,18 +531,6 @@ export function CodeWorkspacePage() {
             )}
           </div>
         </section>
-      ) : (
-        <div className="ac-inspector-rail">
-          <button
-            type="button"
-            className="ac-icon-btn"
-            aria-label="Show right panel"
-            title="Show Changes / Inbox / Terminal"
-            onClick={() => setShowInspector(true)}
-          >
-            ‹
-          </button>
-        </div>
       )}
 
       {modalWsId !== null && (

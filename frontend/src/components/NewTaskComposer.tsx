@@ -1,6 +1,18 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { codeApi } from '../api'
 import type { EngineInfo, WorkspaceRecord } from '../types'
+import {
+  IconArrowUp,
+  IconBug,
+  IconCheck,
+  IconChevronRight,
+  IconCode,
+  IconFolder,
+  IconGitBranch,
+  IconPlan,
+  IconPlus,
+  IconSliders,
+} from './Icons'
 
 interface NewTaskComposerProps {
   workspaces: WorkspaceRecord[]
@@ -16,26 +28,38 @@ interface NewTaskComposerProps {
   }) => Promise<void>
 }
 
-const STARTER_TASKS = [
+const STARTER_ROWS = [
   {
-    title: 'Explore this folder',
-    subtitle: 'Map out key files and explain the structure',
+    id: 'plan',
+    icon: IconPlan,
+    title: 'Start with a plan',
+    subtitle: 'Align on implementation before writing code',
+    mode: 'plan' as const,
+    prompt: 'Inspect the repository structure and draft a clear implementation plan before making edits.',
+  },
+  {
+    id: 'debug',
+    icon: IconBug,
+    title: 'Debug an issue',
+    subtitle: 'Find root causes and fix tricky bugs',
+    mode: 'safe' as const,
+    prompt: 'Review the core source files for potential bugs, edge cases, or security issues and explain how to fix them.',
+  },
+  {
+    id: 'explore',
+    icon: IconCode,
+    title: 'Explore this codebase',
+    subtitle: 'Map key files and explain how it works',
+    mode: 'safe' as const,
     prompt: 'List the main files in this folder and summarize how this project is organized.',
   },
   {
-    title: 'Find potential bugs',
-    subtitle: 'Inspect key code for edge cases & issues',
-    prompt: 'Review the core source files for potential bugs, security issues, or edge cases and summarize your findings.',
-  },
-  {
-    title: 'Review recent changes',
-    subtitle: 'Audit git status and suggest improvements',
-    prompt: 'Inspect the current repository files and suggest the highest-impact improvements.',
-  },
-  {
+    id: 'tests',
+    icon: IconCheck,
     title: 'Add unit tests',
-    subtitle: 'Draft focused tests for untested logic',
-    prompt: 'Identify the most important untested functionality in this folder and propose focused unit tests.',
+    subtitle: 'Draft focused tests for critical logic',
+    mode: 'safe' as const,
+    prompt: 'Identify the most important untested functionality in this folder and add focused unit tests.',
   },
 ] as const
 
@@ -84,8 +108,8 @@ export function NewTaskComposer({
   }, [workspaceId])
 
   const filteredFiles = fileQuery.trim()
-    ? files.filter((f) => f.path.toLowerCase().includes(fileQuery.trim().toLowerCase())).slice(0, 10)
-    : files.slice(0, 10)
+    ? files.filter((f) => f.path.toLowerCase().includes(fileQuery.trim().toLowerCase())).slice(0, 12)
+    : files.slice(0, 12)
 
   const attachFile = (path: string) => {
     const mention = `@${path}`
@@ -130,21 +154,46 @@ export function NewTaskComposer({
   return (
     <div className="ac-welcome" data-testid="new-task-composer">
       <div className="ac-welcome-inner">
-        <div className="ac-welcome-head">
-          <h1>What would you like to work on?</h1>
-          <p className="ac-welcome-sub">
-            Describe your task in plain English. Changes run in a safe copy by default so your main files stay protected.
-          </p>
+        <div className="ac-welcome-context">
+          <label className="ac-ghost-select-wrap">
+            <IconFolder size={13} />
+            <select
+              className="ac-ghost-select"
+              aria-label="Workspace folder"
+              value={workspaceId}
+              onChange={(e) => setWorkspaceId(e.target.value)}
+              disabled={workspaces.length === 0}
+            >
+              {workspaces.length === 0 ? (
+                <option value="">No folder added</option>
+              ) : (
+                workspaces.map((ws) => (
+                  <option key={ws.id} value={ws.id}>
+                    {ws.name}
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+
+          <label
+            className="ac-ghost-toggle"
+            title="Runs in an isolated git worktree branch so your main files stay untouched until you merge."
+          >
+            <input type="checkbox" checked={worktree} onChange={(e) => setWorktree(e.target.checked)} />
+            <IconGitBranch size={13} />
+            <span>{worktree ? 'Isolated worktree' : 'Direct workspace'}</span>
+          </label>
         </div>
 
         <form className="ac-prompt-card" onSubmit={handleSubmit}>
           <textarea
             className="ac-prompt-textarea"
-            rows={4}
+            rows={3}
             placeholder={
               activeWs
-                ? `Ask the agent to inspect, fix, or build in ${activeWs.name}… (⌘+Enter to run)`
-                : 'Add a workspace folder on the left to get started…'
+                ? `Plan, build, or fix in ${activeWs.name} — @ for files, ⌘↵ to run`
+                : 'Add a project folder on the left to get started…'
             }
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
@@ -179,11 +228,11 @@ export function NewTaskComposer({
           {showAdvanced && (
             <div className="ac-advanced-row">
               <label className="ac-inline-label">
-                <span>Model override</span>
+                <span>Model</span>
                 <input
                   type="text"
                   className="ac-input ac-input-sm"
-                  placeholder="Default (or e.g. gpt-4o, claude-sonnet-4-20250514, ollama/qwen2.5-coder)"
+                  placeholder="Default (or gpt-4o, claude-sonnet-4-20250514, ollama/qwen2.5-coder)"
                   value={model}
                   onChange={(e) => setModel(e.target.value)}
                 />
@@ -193,22 +242,20 @@ export function NewTaskComposer({
 
           <div className="ac-prompt-bar">
             <div className="ac-prompt-controls">
-              <select
-                className="ac-select-pill"
-                aria-label="Workspace folder"
-                value={workspaceId}
-                onChange={(e) => setWorkspaceId(e.target.value)}
-                disabled={workspaces.length === 0}
-              >
-                {workspaces.map((ws) => (
-                  <option key={ws.id} value={ws.id}>
-                    Folder: {ws.name}
-                  </option>
-                ))}
-              </select>
+              {files.length > 0 && (
+                <button
+                  type="button"
+                  className={`ac-composer-icon-btn ${showFiles ? 'is-active' : ''}`}
+                  aria-label="Attach workspace files"
+                  title="Reference @ files"
+                  onClick={() => setShowFiles((v) => !v)}
+                >
+                  <IconPlus size={15} />
+                </button>
+              )}
 
               <select
-                className="ac-select-pill"
+                className="ac-ghost-select"
                 aria-label="AI Engine"
                 value={engine}
                 onChange={(e) => setEngine(e.target.value)}
@@ -222,70 +269,64 @@ export function NewTaskComposer({
               </select>
 
               <select
-                className="ac-select-pill"
+                className="ac-ghost-select"
                 aria-label="Safety mode"
                 value={mode}
                 onChange={(e) => setMode(e.target.value as 'safe' | 'plan' | 'auto')}
               >
                 <option value="safe">Ask before edits</option>
-                <option value="plan">Plan only (read-only)</option>
-                <option value="auto">Auto-apply edits</option>
+                <option value="plan">Plan only</option>
+                <option value="auto">Auto-apply</option>
               </select>
-
-              <label
-                className="ac-toggle-pill"
-                title="Runs in an isolated git worktree branch so your main files stay untouched until you merge."
-              >
-                <input type="checkbox" checked={worktree} onChange={(e) => setWorktree(e.target.checked)} />
-                <span>Isolated copy</span>
-              </label>
-
-              {files.length > 0 && (
-                <button
-                  type="button"
-                  className={`ac-pill-btn ${showFiles ? 'is-active' : ''}`}
-                  onClick={() => setShowFiles((v) => !v)}
-                >
-                  @ Files
-                </button>
-              )}
 
               <button
                 type="button"
-                className={`ac-pill-btn ${showAdvanced ? 'is-active' : ''}`}
+                className={`ac-ghost-btn ${showAdvanced ? 'is-active' : ''}`}
                 onClick={() => setShowAdvanced((v) => !v)}
+                aria-label="Model override"
+                title="Custom model"
               >
-                Model
+                <IconSliders size={13} />
+                <span>{model.trim() || 'Model'}</span>
               </button>
             </div>
 
             <button
               type="submit"
-              className="ac-btn ac-btn-primary ac-run-cta"
+              className="ac-send-circle"
+              aria-label={busy ? 'Starting task' : 'Run Task'}
+              title="Run Task (⌘+Enter)"
               disabled={busy || !workspaceId || !prompt.trim()}
             >
-              {busy ? 'Starting…' : 'Run Task'}
+              <IconArrowUp size={16} />
             </button>
           </div>
           {err && <p className="ac-error ac-prompt-err" role="alert">{err}</p>}
         </form>
 
-        <div className="ac-starters">
-          <div className="ac-starters-label">Quick starters</div>
-          <div className="ac-starter-grid">
-            {STARTER_TASKS.map((item) => (
+        <div className="ac-starter-rows" aria-label="Quick starters">
+          {STARTER_ROWS.map((item) => {
+            const Icon = item.icon
+            return (
               <button
-                key={item.title}
+                key={item.id}
                 type="button"
-                className="ac-starter-card"
+                className="ac-starter-row"
                 disabled={workspaces.length === 0}
-                onClick={() => setPrompt(item.prompt)}
+                onClick={() => {
+                  setMode(item.mode)
+                  setPrompt(item.prompt)
+                }}
               >
-                <strong>{item.title}</strong>
-                <span>{item.subtitle}</span>
+                <span className="ac-starter-row-left">
+                  <Icon size={15} className="ac-starter-row-icon" />
+                  <strong>{item.title}</strong>
+                  <span className="ac-starter-row-sub">{item.subtitle}</span>
+                </span>
+                <IconChevronRight size={14} className="ac-starter-row-chev" />
               </button>
-            ))}
-          </div>
+            )
+          })}
         </div>
       </div>
     </div>
