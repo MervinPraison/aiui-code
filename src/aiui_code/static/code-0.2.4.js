@@ -7,11 +7,11 @@ function Z() {
   return t.classList.contains("dark") ? !0 : t.classList.contains("light") ? !1 : t.dataset.theme !== "light";
 }
 function me({ Outlet: t, chrome: i }) {
-  const [l, u] = p(Z);
+  const [l, h] = p(Z);
   return j(() => {
-    u(Z());
-    const h = new MutationObserver(() => u(Z()));
-    return h.observe(document.documentElement, { attributes: !0, attributeFilter: ["class", "data-theme"] }), () => h.disconnect();
+    h(Z());
+    const m = new MutationObserver(() => h(Z()));
+    return m.observe(document.documentElement, { attributes: !0, attributeFilter: ["class", "data-theme"] }), () => m.disconnect();
   }, []), /* @__PURE__ */ a("div", { className: "ac-frame", "data-testid": "aiui-code-layout", children: [
     /* @__PURE__ */ a("header", { className: "ac-topbar", children: [
       /* @__PURE__ */ a("div", { className: "ac-topbar-left", children: [
@@ -39,7 +39,7 @@ function me({ Outlet: t, chrome: i }) {
             type: "button",
             className: "ac-btn ac-btn-ghost ac-btn-xs",
             onClick: () => {
-              i.toggleColorMode(), u(Z());
+              i.toggleColorMode(), h(Z());
             },
             "aria-pressed": l,
             "aria-label": l ? "Switch to light theme" : "Switch to dark theme",
@@ -74,9 +74,9 @@ const P = "/api/plugins/code", D = {
   deleteRun: (t) => W(`${P}/runs/${encodeURIComponent(t)}`, { method: "DELETE" }),
   retryRun: (t) => W(`${P}/runs/${encodeURIComponent(t)}/retry`, { method: "POST", body: {} }),
   createRun: (t) => W(`${P}/runs`, { method: "POST", body: t }),
-  sendMessage: (t, i, l = [], u) => W(`${P}/runs/${encodeURIComponent(t)}/message`, {
+  sendMessage: (t, i, l = [], h) => W(`${P}/runs/${encodeURIComponent(t)}/message`, {
     method: "POST",
-    body: u ? { text: i, line_comments: l, mode: u } : { text: i, line_comments: l }
+    body: h ? { text: i, line_comments: l, mode: h } : { text: i, line_comments: l }
   }),
   steer: (t, i) => W(`${P}/runs/${encodeURIComponent(t)}/steer`, {
     method: "POST",
@@ -115,19 +115,19 @@ const P = "/api/plugins/code", D = {
     const l = t ? `?status=${encodeURIComponent(t)}` : "";
     return W(`${P}/approvals${l}`, { signal: i });
   },
-  resolveApproval: (t, i, l = "once", u = "") => W(`${P}/approvals/${encodeURIComponent(t)}/resolve`, {
+  resolveApproval: (t, i, l = "once", h = "") => W(`${P}/approvals/${encodeURIComponent(t)}/resolve`, {
     method: "POST",
-    body: { approved: i, scope: l, feedback: u }
+    body: { approved: i, scope: l, feedback: h }
   }),
   openRunSocket: (t, i = 0) => te(`${P}/ws/runs/${encodeURIComponent(t)}?after_seq=${i}`),
   openGlobalSocket: () => te(`${P}/ws/events`),
   openPtySocket: (t) => te(`${P}/ws/pty/${encodeURIComponent(t)}`)
 };
-function ue({ approvals: t, runs: i, onRefresh: l, onSelectRun: u }) {
-  const [h, m] = p({}), [C, N] = p(""), y = t.filter((s) => s.status === "pending"), w = i.filter((s) => s.mode === "plan" && s.status === "completed"), d = i.filter((s) => s.status === "failed"), L = y.length + w.length + d.length, k = async (s, R, v = "once") => {
+function ue({ approvals: t, runs: i, onRefresh: l, onSelectRun: h }) {
+  const [m, u] = p({}), [C, N] = p(""), y = t.filter((s) => s.status === "pending"), w = i.filter((s) => s.mode === "plan" && s.status === "completed"), d = i.filter((s) => s.status === "failed"), L = y.length + w.length + d.length, k = async (s, R, v = "once") => {
     N(s);
     try {
-      await D.resolveApproval(s, R, v, h[s] || ""), E(R ? "Action approved" : "Action denied", {
+      await D.resolveApproval(s, R, v, m[s] || ""), E(R ? "Action approved" : "Action denied", {
         description: v === "always" ? "Saved narrow allow rule outside repo" : void 0
       }), l();
     } catch (c) {
@@ -138,7 +138,7 @@ function ue({ approvals: t, runs: i, onRefresh: l, onSelectRun: u }) {
   }, _ = async (s) => {
     N(s);
     try {
-      await D.sendMessage(s, "Plan approved — implement the approved plan now.", [], "safe"), E("Plan approved", { description: "Switched run to safe execution mode" }), l(), u(s);
+      await D.sendMessage(s, "Plan approved — implement the approved plan now.", [], "safe"), E("Plan approved", { description: "Switched run to safe execution mode" }), l(), h(s);
     } catch (R) {
       E("Failed to start plan execution", { description: String(R), type: "error" });
     } finally {
@@ -161,7 +161,7 @@ function ue({ approvals: t, runs: i, onRefresh: l, onSelectRun: u }) {
           s.title
         ] }),
         /* @__PURE__ */ e("span", { className: "ac-chip", children: "plan" }),
-        /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: () => u(s.id), children: "Review plan" }),
+        /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: () => h(s.id), children: "Review plan" }),
         /* @__PURE__ */ e(
           "button",
           {
@@ -182,7 +182,7 @@ function ue({ approvals: t, runs: i, onRefresh: l, onSelectRun: u }) {
             s.title
           ] }),
           /* @__PURE__ */ e("span", { className: "ac-chip", children: s.engine }),
-          /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: () => u(s.id), children: "Inspect run" })
+          /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: () => h(s.id), children: "Inspect run" })
         ] }),
         s.error && /* @__PURE__ */ e("p", { className: "ac-error", children: s.error })
       ] }, `failed-${s.id}`)),
@@ -191,7 +191,7 @@ function ue({ approvals: t, runs: i, onRefresh: l, onSelectRun: u }) {
           /* @__PURE__ */ e("strong", { children: s.tool_name }),
           /* @__PURE__ */ e("span", { className: "ac-chip", children: s.risk_level }),
           /* @__PURE__ */ e("span", { className: "ac-chip", children: s.status }),
-          /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: () => u(s.run_id), children: "Open run" })
+          /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: () => h(s.run_id), children: "Open run" })
         ] }),
         /* @__PURE__ */ e("pre", { className: "ac-pre", children: JSON.stringify(s.arguments, null, 2) }),
         s.diff_preview && /* @__PURE__ */ e("pre", { className: "ac-pre", children: s.diff_preview }),
@@ -202,8 +202,8 @@ function ue({ approvals: t, runs: i, onRefresh: l, onSelectRun: u }) {
               type: "text",
               className: "ac-input",
               placeholder: "Optional steering note on deny…",
-              value: h[s.id] || "",
-              onChange: (R) => m((v) => ({ ...v, [s.id]: R.target.value }))
+              value: m[s.id] || "",
+              onChange: (R) => u((v) => ({ ...v, [s.id]: R.target.value }))
             }
           ),
           /* @__PURE__ */ a("div", { className: "ac-btn-row", children: [
@@ -253,27 +253,27 @@ function be({
   workspaces: t,
   engines: i,
   defaultWorkspaceId: l,
-  onClose: u,
-  onCreate: h
+  onClose: h,
+  onCreate: m
 }) {
-  const [m, C] = p(l || t[0]?.id || ""), [N, y] = p(i.find((o) => o.available)?.id || "praisonai"), [w, d] = p(""), [L, k] = p("safe"), [_, s] = p(!0), [R, v] = p(""), [c, f] = p([]), [x, M] = p(""), [S, b] = p(!1), [$, g] = p("");
+  const [u, C] = p(l || t[0]?.id || ""), [N, y] = p(i.find((o) => o.available)?.id || "praisonai"), [w, d] = p(""), [L, k] = p("safe"), [_, s] = p(!0), [R, v] = p(""), [c, f] = p([]), [x, M] = p(""), [S, b] = p(!1), [$, g] = p("");
   j(() => {
-    if (!m) {
+    if (!u) {
       f([]);
       return;
     }
     const o = new AbortController();
-    return D.workspaceFiles(m, ".", o.signal).then((U) => f(U.files.slice(0, 60))).catch(() => f([])), () => o.abort();
-  }, [m]);
+    return D.workspaceFiles(u, ".", o.signal).then((U) => f(U.files.slice(0, 60))).catch(() => f([])), () => o.abort();
+  }, [u]);
   const q = x.trim() ? c.filter((o) => o.path.toLowerCase().includes(x.trim().toLowerCase())).slice(0, 8) : c.slice(0, 8), B = (o) => {
     const U = `@${o}`;
     v((H) => H.includes(U) ? H : H ? `${H}
 ${U} ` : `${U} `);
   }, A = async (o) => {
-    if (o.preventDefault(), !(!m || !R.trim())) {
+    if (o.preventDefault(), !(!u || !R.trim())) {
       b(!0), g("");
       try {
-        await h({ workspace_id: m, prompt: R.trim(), engine: N, model: w.trim(), mode: L, worktree: _ }), u();
+        await m({ workspace_id: u, prompt: R.trim(), engine: N, model: w.trim(), mode: L, worktree: _ }), h();
       } catch (U) {
         g(U instanceof Error ? U.message : String(U));
       } finally {
@@ -286,11 +286,11 @@ ${U} ` : `${U} `);
   }, children: [
     /* @__PURE__ */ a("div", { className: "ac-modal-head", children: [
       /* @__PURE__ */ e("h2", { children: "New Agent Run" }),
-      /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", "aria-label": "Close", onClick: u, children: "Close" })
+      /* @__PURE__ */ e("button", { type: "button", className: "ac-btn ac-btn-xs", "aria-label": "Close", onClick: h, children: "Close" })
     ] }),
     /* @__PURE__ */ a("label", { className: "ac-field", children: [
       /* @__PURE__ */ e("span", { children: "Workspace" }),
-      /* @__PURE__ */ e("select", { className: "ac-input", value: m, onChange: (o) => C(o.target.value), children: t.map((o) => /* @__PURE__ */ a("option", { value: o.id, children: [
+      /* @__PURE__ */ e("select", { className: "ac-input", value: u, onChange: (o) => C(o.target.value), children: t.map((o) => /* @__PURE__ */ a("option", { value: o.id, children: [
         o.name,
         " (",
         o.path,
@@ -376,7 +376,7 @@ ${U} ` : `${U} `);
     ] }),
     $ && /* @__PURE__ */ e("p", { className: "ac-error", role: "alert", children: $ }),
     /* @__PURE__ */ a("div", { className: "ac-modal-foot", children: [
-      /* @__PURE__ */ e("button", { type: "button", className: "ac-btn", onClick: u, children: "Cancel" }),
+      /* @__PURE__ */ e("button", { type: "button", className: "ac-btn", onClick: h, children: "Cancel" }),
       /* @__PURE__ */ e("button", { type: "submit", className: "ac-btn ac-btn-primary", disabled: S || !R.trim(), children: S ? "Starting…" : "Start Run" })
     ] })
   ] }) });
@@ -407,31 +407,31 @@ function ge({
   workspaces: t,
   engines: i,
   defaultWorkspaceId: l,
-  onCreate: u
+  onCreate: h
 }) {
-  const [h, m] = p(l || t[0]?.id || ""), [C, N] = p(i.find((n) => n.available)?.id || "praisonai"), [y, w] = p("safe"), [d, L] = p(!0), [k, _] = p(""), [s, R] = p(!1), [v, c] = p(!1), [f, x] = p([]), [M, S] = p(""), [b, $] = p(""), [g, q] = p(!1), [B, A] = p("");
+  const [m, u] = p(l || t[0]?.id || ""), [C, N] = p(i.find((n) => n.available)?.id || "praisonai"), [y, w] = p("safe"), [d, L] = p(!0), [k, _] = p(""), [s, R] = p(!1), [v, c] = p(!1), [f, x] = p([]), [M, S] = p(""), [b, $] = p(""), [g, q] = p(!1), [B, A] = p("");
   j(() => {
-    l && m(l);
+    l && u(l);
   }, [l]), j(() => {
-    !h && t.length > 0 && m(t[0].id);
-  }, [h, t]), j(() => {
-    if (!h) {
+    !m && t.length > 0 && u(t[0].id);
+  }, [m, t]), j(() => {
+    if (!m) {
       x([]);
       return;
     }
     const n = new AbortController();
-    return D.workspaceFiles(h, ".", n.signal).then((r) => x(r.files.slice(0, 60))).catch(() => x([])), () => n.abort();
-  }, [h]);
+    return D.workspaceFiles(m, ".", n.signal).then((r) => x(r.files.slice(0, 60))).catch(() => x([])), () => n.abort();
+  }, [m]);
   const o = M.trim() ? f.filter((n) => n.path.toLowerCase().includes(M.trim().toLowerCase())).slice(0, 10) : f.slice(0, 10), U = (n) => {
     const r = `@${n}`;
     $((O) => O.includes(r) ? O : O ? `${O}
 ${r} ` : `${r} `);
   }, H = async () => {
-    if (!(!h || !b.trim() || g)) {
+    if (!(!m || !b.trim() || g)) {
       q(!0), A("");
       try {
-        await u({
-          workspace_id: h,
+        await h({
+          workspace_id: m,
           prompt: b.trim(),
           engine: C,
           model: k.trim(),
@@ -448,7 +448,7 @@ ${r} ` : `${r} `);
     n.preventDefault(), H();
   }, V = (n) => {
     (n.metaKey || n.ctrlKey) && n.key === "Enter" && (n.preventDefault(), H());
-  }, G = t.find((n) => n.id === h);
+  }, G = t.find((n) => n.id === m);
   return /* @__PURE__ */ e("div", { className: "ac-welcome", "data-testid": "new-task-composer", children: /* @__PURE__ */ a("div", { className: "ac-welcome-inner", children: [
     /* @__PURE__ */ a("div", { className: "ac-welcome-head", children: [
       /* @__PURE__ */ e("h1", { children: "What would you like to work on?" }),
@@ -512,8 +512,8 @@ ${r} ` : `${r} `);
             {
               className: "ac-select-pill",
               "aria-label": "Workspace folder",
-              value: h,
-              onChange: (n) => m(n.target.value),
+              value: m,
+              onChange: (n) => u(n.target.value),
               disabled: t.length === 0,
               children: t.map((n) => /* @__PURE__ */ a("option", { value: n.id, children: [
                 "Folder: ",
@@ -583,7 +583,7 @@ ${r} ` : `${r} `);
           {
             type: "submit",
             className: "ac-btn ac-btn-primary ac-run-cta",
-            disabled: g || !h || !b.trim(),
+            disabled: g || !m || !b.trim(),
             children: g ? "Starting…" : "Run Task"
           }
         )
@@ -615,18 +615,18 @@ const ye = {
   auto: "Auto-apply"
 };
 function ve(t) {
-  const i = String(t.payload.tool || "action"), l = t.payload.arguments ?? {}, u = String(t.payload.output || "");
+  const i = String(t.payload.tool || "action"), l = t.payload.arguments ?? {}, h = String(t.payload.output || "");
   if (t.type === "tool.call") {
     if (i === "list_workspace_files") {
-      const h = String(l.rel_dir || ".");
-      return { title: `Listed files in ${h === "." || !h ? "workspace root" : h}`, badge: "Inspect" };
+      const m = String(l.rel_dir || ".");
+      return { title: `Listed files in ${m === "." || !m ? "workspace root" : m}`, badge: "Inspect" };
     }
     return i === "read_workspace_file" ? { title: `Read ${String(l.path || "file")}`, badge: "Read" } : i === "search_workspace_files" ? { title: `Searched for "${String(l.query || "")}"`, badge: "Search" } : i === "write_workspace_file" ? { title: `Write ${String(l.path || "file")}`, badge: "Write" } : i === "edit_workspace_file" ? { title: `Edit ${String(l.path || "file")}`, badge: "Edit" } : { title: `Ran ${i}`, badge: "Tool" };
   }
-  return { title: u || `${i} completed`, badge: t.payload.approved === !1 ? "Denied" : "Done" };
+  return { title: h || `${i} completed`, badge: t.payload.approved === !1 ? "Denied" : "Done" };
 }
-function se({ run: t, events: i, checkpoints: l, onRefresh: u, onOpenDiff: h }) {
-  const [m, C] = p(""), [N, y] = p(!1), w = ee(null), d = ae(() => {
+function se({ run: t, events: i, checkpoints: l, onRefresh: h, onOpenDiff: m }) {
+  const [u, C] = p(""), [N, y] = p(!1), w = ee(null), d = ae(() => {
     let c = -1;
     for (let x = i.length - 1; x >= 0; x--)
       if (i[x].type === "message.completed") {
@@ -642,10 +642,10 @@ function se({ run: t, events: i, checkpoints: l, onRefresh: u, onOpenDiff: h }) 
     w.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [i.length, d]);
   const L = async (c) => {
-    if (c.preventDefault(), !!m.trim()) {
+    if (c.preventDefault(), !!u.trim()) {
       y(!0);
       try {
-        t.status === "running" ? (await D.steer(t.id, m.trim()), E("Steering queued", { description: t.title })) : await D.sendMessage(t.id, m.trim()), C(""), u();
+        t.status === "running" ? (await D.steer(t.id, u.trim()), E("Steering queued", { description: t.title })) : await D.sendMessage(t.id, u.trim()), C(""), h();
       } catch (f) {
         E("Failed to send", { description: String(f), type: "error" });
       } finally {
@@ -655,7 +655,7 @@ function se({ run: t, events: i, checkpoints: l, onRefresh: u, onOpenDiff: h }) 
   }, k = async () => {
     y(!0);
     try {
-      await D.retryRun(t.id), E("Retrying task", { description: t.title }), u();
+      await D.retryRun(t.id), E("Retrying task", { description: t.title }), h();
     } catch (c) {
       E("Retry failed", { description: String(c), type: "error" });
     } finally {
@@ -664,7 +664,7 @@ function se({ run: t, events: i, checkpoints: l, onRefresh: u, onOpenDiff: h }) 
   }, _ = async () => {
     y(!0);
     try {
-      await D.sendMessage(t.id, "Plan approved — implement the approved plan now.", [], "safe"), E("Plan approved", { description: "Switched task to safe execution mode" }), u();
+      await D.sendMessage(t.id, "Plan approved — implement the approved plan now.", [], "safe"), E("Plan approved", { description: "Switched task to safe execution mode" }), h();
     } catch (c) {
       E("Execution failed to start", { description: String(c), type: "error" });
     } finally {
@@ -679,14 +679,14 @@ function se({ run: t, events: i, checkpoints: l, onRefresh: u, onOpenDiff: h }) 
     }
   }, R = async () => {
     try {
-      await D.interrupt(t.id), u();
+      await D.interrupt(t.id), h();
     } catch (c) {
       E("Interrupt failed", { description: String(c), type: "error" });
     }
   }, v = async (c) => {
     if (window.confirm(`Restore files to checkpoint ${c}?`))
       try {
-        await D.restoreCheckpoint(t.id, c), E("Checkpoint restored", { description: c }), u();
+        await D.restoreCheckpoint(t.id, c), E("Checkpoint restored", { description: c }), h();
       } catch (f) {
         E("Restore failed", { description: String(f), type: "error" });
       }
@@ -722,7 +722,7 @@ function se({ run: t, events: i, checkpoints: l, onRefresh: u, onOpenDiff: h }) 
             children: "Copy CLI"
           }
         ),
-        h && /* @__PURE__ */ a("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: h, children: [
+        m && /* @__PURE__ */ a("button", { type: "button", className: "ac-btn ac-btn-xs", onClick: m, children: [
           "Changes (",
           t.changed_files,
           ")"
@@ -840,11 +840,11 @@ function se({ run: t, events: i, checkpoints: l, onRefresh: u, onOpenDiff: h }) 
           type: "text",
           className: "ac-input",
           placeholder: t.status === "running" ? "Guide this agent mid-flight…" : "Ask a follow-up or request a change…",
-          value: m,
+          value: u,
           onChange: (c) => C(c.target.value)
         }
       ),
-      /* @__PURE__ */ e("button", { type: "submit", className: "ac-btn ac-btn-primary", disabled: N || !m.trim(), children: t.status === "running" ? "Guide" : "Send" })
+      /* @__PURE__ */ e("button", { type: "submit", className: "ac-btn ac-btn-primary", disabled: N || !u.trim(), children: t.status === "running" ? "Guide" : "Send" })
     ] })
   ] });
 }
@@ -854,9 +854,9 @@ function we(t) {
 `).replace(/\r/g, "").replace(/\x07/g, "");
 }
 function Se({ workspaceId: t, terminalEnabled: i, events: l }) {
-  const [u, h] = p(""), [m, C] = p(""), [N, y] = p(!1), w = ee(null), d = ee(null);
+  const [h, m] = p(""), [u, C] = p(""), [N, y] = p(!1), w = ee(null), d = ee(null);
   j(() => {
-    if (h(""), y(!1), !i || !t) return;
+    if (m(""), y(!1), !i || !t) return;
     let s = !1;
     return D.openPtySocket(t).then((R) => {
       if (s) {
@@ -865,16 +865,16 @@ function Se({ workspaceId: t, terminalEnabled: i, events: l }) {
       }
       w.current = R, y(!0), R.addEventListener("message", (v) => {
         const c = we(String(v.data));
-        c && h((f) => (f + c).slice(-2e4));
+        c && m((f) => (f + c).slice(-2e4));
       }), R.addEventListener("close", () => y(!1));
     }).catch(() => y(!1)), () => {
       s = !0, w.current?.close(), w.current = null;
     };
   }, [i, t]), j(() => {
     d.current && (d.current.scrollTop = d.current.scrollHeight);
-  }, [u]);
+  }, [h]);
   const L = (s) => {
-    s.preventDefault(), !(!w.current || !N) && (w.current.send(JSON.stringify({ type: "input", data: `${m}
+    s.preventDefault(), !(!w.current || !N) && (w.current.send(JSON.stringify({ type: "input", data: `${u}
 ` })), C(""));
   }, k = () => {
     !w.current || !N || w.current.send(JSON.stringify({ type: "input", data: "" }));
@@ -900,7 +900,7 @@ function Se({ workspaceId: t, terminalEnabled: i, events: l }) {
             {
               type: "button",
               className: "ac-btn ac-btn-xs",
-              onClick: () => h(""),
+              onClick: () => m(""),
               children: "Clear"
             }
           )
@@ -909,7 +909,7 @@ function Se({ workspaceId: t, terminalEnabled: i, events: l }) {
       ] })
     ] }),
     i ? /* @__PURE__ */ a(X, { children: [
-      /* @__PURE__ */ e("pre", { ref: d, className: "ac-term-output", children: u || "Shell ready. Type a command below." }),
+      /* @__PURE__ */ e("pre", { ref: d, className: "ac-term-output", children: h || "Shell ready. Type a command below." }),
       /* @__PURE__ */ a("form", { className: "ac-composer", onSubmit: L, children: [
         /* @__PURE__ */ e(
           "input",
@@ -917,7 +917,7 @@ function Se({ workspaceId: t, terminalEnabled: i, events: l }) {
             type: "text",
             className: "ac-input",
             placeholder: "Run command in workspace…",
-            value: m,
+            value: u,
             onChange: (s) => C(s.target.value)
           }
         ),
@@ -948,9 +948,9 @@ function Re({
   workspaces: t,
   runs: i,
   allowWebAdd: l,
-  activeRunId: u,
-  splitRunId: h,
-  pendingApprovals: m,
+  activeRunId: h,
+  splitRunId: m,
+  pendingApprovals: u,
   onSelectRun: C,
   onDeleteRun: N,
   onNewRun: y,
@@ -984,12 +984,12 @@ function Re({
         "button",
         {
           type: "button",
-          className: `ac-btn ac-btn-sm ${m > 0 ? "ac-btn-attention" : ""}`,
+          className: `ac-btn ac-btn-sm ${u > 0 ? "ac-btn-attention" : ""}`,
           onClick: L,
           "aria-label": "Agent Inbox",
           children: [
             "Inbox",
-            m > 0 ? ` (${m})` : ""
+            u > 0 ? ` (${u})` : ""
           ]
         }
       )
@@ -1085,7 +1085,7 @@ function Re({
             ] })
           ] }),
           $.length === 0 ? /* @__PURE__ */ e("p", { className: "ac-muted ac-ws-empty", children: S ? "No matching tasks" : "No tasks yet" }) : /* @__PURE__ */ e("ul", { className: "ac-run-list", children: $.map((g) => {
-            const q = g.id === u, B = g.id === h, A = $e(g.branch);
+            const q = g.id === h, B = g.id === m, A = $e(g.branch);
             return /* @__PURE__ */ a("li", { className: "ac-run-li", children: [
               /* @__PURE__ */ a(
                 "button",
@@ -1118,7 +1118,7 @@ function Re({
                 }
               ),
               /* @__PURE__ */ a("div", { className: "ac-run-hover-actions", children: [
-                u && u !== g.id && /* @__PURE__ */ e(
+                h && h !== g.id && /* @__PURE__ */ e(
                   "button",
                   {
                     type: "button",
@@ -1154,15 +1154,15 @@ const De = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
 function _e(t) {
   if (!t) return [];
   const i = [];
-  let l = 0, u = 0, h = !1;
-  for (const m of t.split(`
+  let l = 0, h = 0, m = !1;
+  for (const u of t.split(`
 `)) {
-    const C = De.exec(m);
+    const C = De.exec(u);
     if (C) {
-      l = Number(C[1]), u = Number(C[2]), h = !0, i.push({ kind: "hunk", oldLine: null, newLine: null, text: m });
+      l = Number(C[1]), h = Number(C[2]), m = !0, i.push({ kind: "hunk", oldLine: null, newLine: null, text: u });
       continue;
     }
-    h && (m.startsWith("+") ? i.push({ kind: "add", oldLine: null, newLine: u++, text: m.slice(1) }) : m.startsWith("-") ? i.push({ kind: "del", oldLine: l++, newLine: null, text: m.slice(1) }) : m.startsWith(" ") && i.push({ kind: "context", oldLine: l++, newLine: u++, text: m.slice(1) }));
+    m && (u.startsWith("+") ? i.push({ kind: "add", oldLine: null, newLine: h++, text: u.slice(1) }) : u.startsWith("-") ? i.push({ kind: "del", oldLine: l++, newLine: null, text: u.slice(1) }) : u.startsWith(" ") && i.push({ kind: "context", oldLine: l++, newLine: h++, text: u.slice(1) }));
   }
   return i;
 }
@@ -1170,26 +1170,26 @@ function Le(t) {
   const i = [];
   let l = 0;
   for (; l < t.length; ) {
-    const u = t[l];
-    if (u.kind === "hunk" || u.kind === "context") {
-      i.push({ left: u, right: u }), l++;
+    const h = t[l];
+    if (h.kind === "hunk" || h.kind === "context") {
+      i.push({ left: h, right: h }), l++;
       continue;
     }
-    const h = [], m = [];
-    for (; l < t.length && t[l].kind === "del"; ) h.push(t[l++]);
-    for (; l < t.length && t[l].kind === "add"; ) m.push(t[l++]);
-    const C = Math.max(h.length, m.length);
+    const m = [], u = [];
+    for (; l < t.length && t[l].kind === "del"; ) m.push(t[l++]);
+    for (; l < t.length && t[l].kind === "add"; ) u.push(t[l++]);
+    const C = Math.max(m.length, u.length);
     for (let N = 0; N < C; N++)
-      i.push({ left: h[N] ?? null, right: m[N] ?? null });
+      i.push({ left: m[N] ?? null, right: u[N] ?? null });
   }
   return i;
 }
-function Ee({ run: t, diff: i, onRefresh: l, onCommentsSent: u }) {
-  const [h, m] = p(""), [C, N] = p("unified"), [y, w] = p([]), [d, L] = p(null), [k, _] = p(""), [s, R] = p(""), [v, c] = p(""), [f, x] = p(null), [M, S] = p(!1), b = i?.files ?? [];
+function Ee({ run: t, diff: i, onRefresh: l, onCommentsSent: h }) {
+  const [m, u] = p(""), [C, N] = p("unified"), [y, w] = p([]), [d, L] = p(null), [k, _] = p(""), [s, R] = p(""), [v, c] = p(""), [f, x] = p(null), [M, S] = p(!1), b = i?.files ?? [];
   j(() => {
-    b.length > 0 && !b.some((n) => n.path === h) && m(b[0].path);
-  }, [b, h]);
-  const $ = b.find((n) => n.path === h) ?? b[0] ?? null, g = ae(() => _e($?.patch ?? ""), [$?.patch]), q = ae(() => Le(g), [g]), B = () => {
+    b.length > 0 && !b.some((n) => n.path === m) && u(b[0].path);
+  }, [b, m]);
+  const $ = b.find((n) => n.path === m) ?? b[0] ?? null, g = ae(() => _e($?.patch ?? ""), [$?.patch]), q = ae(() => Le(g), [g]), B = () => {
     !d || !k.trim() || (w((n) => [
       ...n,
       {
@@ -1204,7 +1204,7 @@ function Ee({ run: t, diff: i, onRefresh: l, onCommentsSent: u }) {
     if (!(y.length === 0 && !s.trim())) {
       S(!0);
       try {
-        await D.sendMessage(t.id, s.trim(), y), w([]), R(""), E("Review feedback sent", { description: `Sent to ${t.title}` }), u();
+        await D.sendMessage(t.id, s.trim(), y), w([]), R(""), E("Review feedback sent", { description: `Sent to ${t.title}` }), h();
       } catch (n) {
         E("Failed to send feedback", { description: String(n), type: "error" });
       } finally {
@@ -1319,7 +1319,7 @@ function Ee({ run: t, diff: i, onRefresh: l, onCommentsSent: u }) {
         {
           type: "button",
           className: `ac-file-item ${$?.path === n.path ? "is-selected" : ""}`,
-          onClick: () => m(n.path),
+          onClick: () => u(n.path),
           children: [
             /* @__PURE__ */ e("span", { className: "ac-file-path", children: n.path }),
             /* @__PURE__ */ a("span", { className: "ac-file-counts", children: [
@@ -1556,7 +1556,7 @@ function Ee({ run: t, diff: i, onRefresh: l, onCommentsSent: u }) {
   ] });
 }
 function ce(t) {
-  const [i, l] = p(null), [u, h] = p([]), [m, C] = p(null), [N, y] = p([]), w = he(async () => {
+  const [i, l] = p(null), [h, m] = p([]), [u, C] = p(null), [N, y] = p([]), w = he(async () => {
     if (t)
       try {
         const [d, L, k] = await Promise.all([
@@ -1564,13 +1564,13 @@ function ce(t) {
           D.diff(t),
           D.checkpoints(t)
         ]);
-        l(d.run), h(d.events), C(L), y(k.checkpoints);
+        l(d.run), m(d.events), C(L), y(k.checkpoints);
       } catch {
       }
   }, [t]);
   return j(() => {
     if (!t) {
-      l(null), h([]), C(null), y([]);
+      l(null), m([]), C(null), y([]);
       return;
     }
     w();
@@ -1588,7 +1588,7 @@ function ce(t) {
       L = s, s.addEventListener("message", (R) => {
         try {
           const v = JSON.parse(String(R.data));
-          h((c) => c.some((f) => f.seq === v.seq) ? c : [...c, v]), (v.type === "run.completed" || v.type === "run.failed" || v.type === "run.interrupted" || v.type === "run.retried" || v.type === "diff.updated") && _();
+          m((c) => c.some((f) => f.seq === v.seq) ? c : [...c, v]), (v.type === "run.completed" || v.type === "run.failed" || v.type === "run.interrupted" || v.type === "run.retried" || v.type === "diff.updated") && _();
         } catch {
         }
       });
@@ -1596,18 +1596,18 @@ function ce(t) {
     }), () => {
       d = !0, k !== null && clearTimeout(k), L?.close();
     };
-  }, [w, t]), { run: i, events: u, diff: m, checkpoints: N, refresh: w };
+  }, [w, t]), { run: i, events: h, diff: u, checkpoints: N, refresh: w };
 }
 function Ae() {
-  const t = Y("code:workspaces", (r) => D.workspaces(r), { intervalMs: 2e4 }), i = Y("code:runs", (r) => D.runs(void 0, r), { intervalMs: 15e3 }), l = Y("code:engines", (r) => D.engines(r), { intervalMs: 6e4 }), u = Y("code:health", (r) => D.health(r), { intervalMs: 2e4 }), h = Y("code:approvals", (r) => D.approvals(void 0, r), { intervalMs: 15e3 }), m = t.data?.workspaces ?? [], C = t.data?.allow_web_add ?? !1, N = i.data?.runs ?? [], y = l.data?.engines ?? [], w = h.data?.approvals ?? [], d = w.filter((r) => r.status === "pending").length + N.filter((r) => r.mode === "plan" && r.status === "completed" || r.status === "failed").length, L = u.data?.terminal_enabled ?? !1, [k, _] = p(""), [s, R] = p(""), [v, c] = p(""), [f, x] = p("diff"), [M, S] = p("thread"), [b, $] = p(null), [g, q] = p(!0), B = ee({
+  const t = Y("code:workspaces", (r) => D.workspaces(r), { intervalMs: 2e4 }), i = Y("code:runs", (r) => D.runs(void 0, r), { intervalMs: 15e3 }), l = Y("code:engines", (r) => D.engines(r), { intervalMs: 6e4 }), h = Y("code:health", (r) => D.health(r), { intervalMs: 2e4 }), m = Y("code:approvals", (r) => D.approvals(void 0, r), { intervalMs: 15e3 }), u = t.data?.workspaces ?? [], C = t.data?.allow_web_add ?? !1, N = i.data?.runs ?? [], y = l.data?.engines ?? [], w = m.data?.approvals ?? [], d = w.filter((r) => r.status === "pending").length + N.filter((r) => r.mode === "plan" && r.status === "completed" || r.status === "failed").length, L = h.data?.terminal_enabled ?? !1, [k, _] = p(""), [s, R] = p(""), [v, c] = p(""), [f, x] = p("diff"), [M, S] = p("thread"), [b, $] = p(null), [g, q] = p(!0), B = ee({
     workspaces: t.refresh,
     runs: i.refresh,
-    approvals: h.refresh
+    approvals: m.refresh
   });
   B.current = {
     workspaces: t.refresh,
     runs: i.refresh,
-    approvals: h.refresh
+    approvals: m.refresh
   }, j(() => {
     let r = !1, O = null;
     const K = {}, Q = (I) => {
@@ -1694,7 +1694,7 @@ function Ae() {
         /* @__PURE__ */ e("div", { className: "ac-col-sidebar", children: /* @__PURE__ */ e(
           Re,
           {
-            workspaces: m,
+            workspaces: u,
             runs: N,
             allowWebAdd: C,
             activeRunId: k,
@@ -1727,9 +1727,9 @@ function Ae() {
           ) : /* @__PURE__ */ e(
             ge,
             {
-              workspaces: m,
+              workspaces: u,
               engines: y,
-              defaultWorkspaceId: s || m[0]?.id,
+              defaultWorkspaceId: s || u[0]?.id,
               onCreate: z
             }
           ),
@@ -1833,7 +1833,7 @@ function Ae() {
                 approvals: w,
                 runs: N,
                 onRefresh: () => {
-                  h.refresh(), i.refresh(), A.refresh();
+                  m.refresh(), i.refresh(), A.refresh();
                 },
                 onSelectRun: (r) => U(r, !1)
               }
@@ -1841,7 +1841,7 @@ function Ae() {
             f === "terminal" && /* @__PURE__ */ e(
               Se,
               {
-                workspaceId: A.run?.workspace_id ?? m[0]?.id ?? "",
+                workspaceId: A.run?.workspace_id ?? u[0]?.id ?? "",
                 terminalEnabled: L,
                 events: A.events
               }
@@ -1861,9 +1861,9 @@ function Ae() {
         b !== null && /* @__PURE__ */ e(
           be,
           {
-            workspaces: m,
+            workspaces: u,
             engines: y,
-            defaultWorkspaceId: b || m[0]?.id,
+            defaultWorkspaceId: b || u[0]?.id,
             onClose: () => $(null),
             onCreate: z
           }
@@ -1875,8 +1875,12 @@ function Ae() {
 const le = "aiui-code-plugin-styles";
 function Ie() {
   if (typeof document > "u" || document.getElementById(le)) return;
-  const t = document.createElement("link");
-  t.id = le, t.rel = "stylesheet", t.href = "/_plugins/code/code.css", document.head.appendChild(t);
+  const t = import.meta.url.replace(/\.js(?:[?#].*)?$/, ".css");
+  if (Array.from(document.querySelectorAll('link[rel="stylesheet"]')).some(
+    (h) => h.href === t
+  )) return;
+  const l = document.createElement("link");
+  l.id = le, l.rel = "stylesheet", l.href = t, document.head.appendChild(l);
 }
 Ie();
 de(

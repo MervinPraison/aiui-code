@@ -7,10 +7,15 @@ const CSS_LINK_ID = 'aiui-code-plugin-styles'
 
 function ensureStylesheet(): void {
   if (typeof document === 'undefined' || document.getElementById(CSS_LINK_ID)) return
+  const href = import.meta.url.replace(/\.js(?:[?#].*)?$/, '.css')
+  const existing = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).some(
+    (el) => (el as HTMLLinkElement).href === href,
+  )
+  if (existing) return
   const link = document.createElement('link')
   link.id = CSS_LINK_ID
   link.rel = 'stylesheet'
-  link.href = '/_plugins/code/code.css'
+  link.href = href
   document.head.appendChild(link)
 }
 
