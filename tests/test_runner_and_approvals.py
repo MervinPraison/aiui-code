@@ -213,9 +213,8 @@ async def test_cli_backend_passes_cwd_trusts_gemini_workspace_and_no_prompt_dupl
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """CLI backend dispatch passes rec.cwd, sets GEMINI_CLI_TRUST_WORKSPACE, and avoids duplicate first-turn prompt."""
-    from types import SimpleNamespace
-
-    import praisonai_code.cli_backends.registry as cbr
+    import sys
+    from types import ModuleType, SimpleNamespace
 
     repo = tmp_path / "cli-repo"
     _init_repo(repo)
@@ -234,7 +233,17 @@ async def test_cli_backend_passes_cwd_trusts_gemini_workspace_and_no_prompt_dupl
             seen["trust_env"] = self.config.env.get("GEMINI_CLI_TRUST_WORKSPACE")
             yield SimpleNamespace(type="text", content="ok-from-gemini", metadata={})
 
-    monkeypatch.setattr(cbr, "resolve_cli_backend", lambda eng: _FakeGeminiBackend() if eng == "gemini-cli" else None)
+    fake_root = ModuleType("praisonai_code")
+    fake_pkg = ModuleType("praisonai_code.cli_backends")
+    fake_reg = ModuleType("praisonai_code.cli_backends.registry")
+    fake_reg.resolve_cli_backend = (
+        lambda eng: _FakeGeminiBackend() if eng == "gemini-cli" else None
+    )
+    fake_pkg.registry = fake_reg
+    fake_root.cli_backends = fake_pkg
+    monkeypatch.setitem(sys.modules, "praisonai_code", fake_root)
+    monkeypatch.setitem(sys.modules, "praisonai_code.cli_backends", fake_pkg)
+    monkeypatch.setitem(sys.modules, "praisonai_code.cli_backends.registry", fake_reg)
 
     run = await svc.runner.start_run(
         workspace_id=ws.id,
