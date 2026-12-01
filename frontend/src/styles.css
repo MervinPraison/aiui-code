@@ -961,11 +961,202 @@
   min-height: 0;
 }
 
+.ac-thread-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+  position: relative;
+}
+
 .ac-events-scroll {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
   padding: 1rem 1.5rem 1.5rem;
+}
+
+/* ---- Compact Floating Overview / Outline Card (Codex / Antigravity style) ---- */
+.ac-overview-card {
+  width: 224px;
+  flex-shrink: 0;
+  align-self: flex-start;
+  margin: 0.9rem 1rem 0 0;
+  padding: 0.7rem 0.75rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--ac-line);
+  background: color-mix(in srgb, var(--ac-surface) 88%, var(--background));
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  font-size: 0.76rem;
+  color: var(--foreground);
+  max-height: calc(100% - 1.5rem);
+  overflow-y: auto;
+}
+
+.ac-overview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+
+.ac-overview-heading {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  letter-spacing: 0.01em;
+}
+
+.ac-overview-close {
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: 0.35rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.ac-overview-close:hover {
+  background: var(--ac-hover);
+  color: var(--foreground);
+}
+
+.ac-overview-change-row,
+.ac-overview-action,
+.ac-overview-file,
+.ac-overview-turn {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: color-mix(in srgb, var(--foreground) 88%, var(--muted-foreground));
+  font: inherit;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.28rem 0.35rem;
+  border-radius: 0.4rem;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.ac-overview-change-row:hover,
+.ac-overview-action:hover,
+.ac-overview-file:hover,
+.ac-overview-turn:hover {
+  background: var(--ac-hover);
+  color: var(--foreground);
+}
+
+.ac-overview-ico {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+
+.ac-overview-branch,
+.ac-overview-file-name,
+.ac-overview-turn-text {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ac-overview-muted {
+  color: var(--muted-foreground);
+  font-size: 0.7rem;
+  flex-shrink: 0;
+}
+
+.ac-overview-files {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding-left: 0.2rem;
+}
+
+.ac-overview-file-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+}
+
+.ac-overview-more {
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 0.71rem;
+  padding: 0.2rem 0.35rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ac-overview-more:hover {
+  color: var(--foreground);
+}
+
+.ac-overview-divider {
+  height: 1px;
+  background: var(--ac-line);
+  margin: 0.1rem 0;
+}
+
+.ac-overview-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.ac-overview-action.is-attention {
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+.ac-overview-count {
+  margin-left: auto;
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 0.05rem 0.38rem;
+  border-radius: 9999px;
+  background: var(--ac-surface-2);
+  color: var(--foreground);
+}
+
+.ac-overview-turns {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.ac-overview-bullet {
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: var(--muted-foreground);
+  opacity: 0.65;
+  flex-shrink: 0;
+}
+
+.ac-overview-foot {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem 0.35rem 0;
+  font-size: 0.68rem;
+  color: var(--muted-foreground);
+}
+
+@media (max-width: 1120px) {
+  .ac-overview-card {
+    display: none;
+  }
 }
 
 .ac-events-inner {

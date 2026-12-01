@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Markdown, notify } from '@aiui/sdk'
 import { codeApi } from '../api'
-import type { CheckpointItem, RunEvent, RunRecord } from '../types'
+import type { CheckpointItem, DiffSummary, RunEvent, RunRecord } from '../types'
 import {
   IconArrowUp,
   IconCode,
@@ -12,13 +12,19 @@ import {
   IconRefresh,
   IconStop,
 } from './Icons'
+import { RunOverviewCard } from './RunOverviewCard'
 
 interface RunThreadProps {
   run: RunRecord
   events: RunEvent[]
+  diff?: DiffSummary | null
   checkpoints: CheckpointItem[]
+  pendingApprovals?: number
+  terminalEnabled?: boolean
   onRefresh: () => void
   onOpenDiff?: () => void
+  onOpenTerminal?: () => void
+  onOpenInbox?: () => void
   sidebarOpen?: boolean
   onToggleSidebar?: () => void
   inspectorOpen?: boolean
@@ -60,9 +66,14 @@ function summarizeToolEvent(ev: RunEvent): { title: string; badge: string } {
 export function RunThread({
   run,
   events,
+  diff = null,
   checkpoints,
+  pendingApprovals = 0,
+  terminalEnabled = false,
   onRefresh,
   onOpenDiff,
+  onOpenTerminal,
+  onOpenInbox,
   sidebarOpen = true,
   onToggleSidebar,
   inspectorOpen,
@@ -70,6 +81,7 @@ export function RunThread({
 }: RunThreadProps) {
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
+  const [overviewDismissed, setOverviewDismissed] = useState(false)
   const endRef = useRef<HTMLDivElement | null>(null)
 
   const streamingText = useMemo(() => {
@@ -242,9 +254,10 @@ export function RunThread({
         </div>
       </header>
 
-      <div className="ac-events-scroll">
-        <div className="ac-events-inner">
-          <div className="ac-run-subbar">
+      <div className="ac-thread-stage">
+        <div className="ac-events-scroll">
+          <div className="ac-events-inner">
+            <div className="ac-run-subbar">
             <span className="ac-sub-tag">{run.engine}</span>
             {run.branch && <span className="ac-sub-tag ac-mono">{run.branch.replace(/^praisonai\//, '')}</span>}
             <span className="ac-sub-tag">{MODE_LABELS[run.mode] ?? run.mode}</span>
@@ -269,7 +282,7 @@ export function RunThread({
           {events.map((ev) => {
             if (ev.type === 'message.user') {
               return (
-                <div key={ev.seq} className="ac-prose-user">
+                <div key={ev.seq} id={`turn-${ev.seq}`} className="ac-prose-user">
                   <div className="ac-user-text">{String(ev.payload.text || '')}</div>
                 </div>
               )
@@ -358,6 +371,22 @@ export function RunThread({
           )}
           <div ref={endRef} />
         </div>
+      </div>
+
+      {!inspectorOpen && !overviewDismissed && onOpenDiff && (
+        <RunOverviewCard
+          run={run}
+          events={events}
+          diff={diff}
+          checkpoints={checkpoints}
+          pendingApprovals={pendingApprovals}
+          terminalEnabled={terminalEnabled}
+          onOpenDiff={onOpenDiff}
+          onOpenTerminal={onOpenTerminal ?? onOpenDiff}
+          onOpenInbox={onOpenInbox ?? onOpenDiff}
+          onDismiss={() => setOverviewDismissed(true)}
+        />
+      )}
       </div>
 
       <div className="ac-thread-composer-wrap">

@@ -114,7 +114,15 @@ const {{ chromium }} = require({str(pw_node_modules / '@playwright/test')!r});
   await page.getByText('e2e-repo').first().waitFor({{ timeout: 10000 }});
   await page.getByText('Update greeting').first().click();
 
-  // Verify Diff tab displays app.py and accepts an inline line comment
+  // Right inspector stays hidden by default; compact overview/outline card shows instead
+  const overview = page.getByTestId('run-overview-card');
+  await overview.waitFor({{ timeout: 10000 }});
+  if (await page.getByTestId('diff-review-pane').isVisible()) {{
+    throw new Error('Right inspector should stay hidden by default when selecting a task');
+  }}
+
+  // Clicking Changes on the compact overview card opens the full Diff tab on demand
+  await overview.getByRole('button', {{ name: /Review changes/i }}).click();
   const diffPane = page.getByTestId('diff-review-pane');
   await diffPane.waitFor({{ timeout: 10000 }});
   await diffPane.getByText('app.py').first().waitFor({{ timeout: 10000 }});

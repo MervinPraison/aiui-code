@@ -162,7 +162,6 @@ export function CodeWorkspacePage() {
         const p = ev.payload
         if (typeof p.run_id === 'string' && p.run_id) {
           setActiveRunId(p.run_id)
-          setShowInspector(true)
           setMobileTab('thread')
         }
         if (p.clear_split === true) {
@@ -222,7 +221,6 @@ export function CodeWorkspacePage() {
       setSplitRunId((prev) => (prev === runId ? '' : runId))
     } else {
       setActiveRunId(runId)
-      setShowInspector(true)
       if (splitRunId === runId) setSplitRunId('')
     }
     setMobileTab('thread')
@@ -249,7 +247,6 @@ export function CodeWorkspacePage() {
     const created = await codeApi.createRun(payload)
     await runsData.refresh()
     setActiveRunId(created.id)
-    setShowInspector(true)
     setMobileTab('thread')
   }
 
@@ -342,7 +339,10 @@ export function CodeWorkspacePage() {
           <RunThread
             run={primary.run}
             events={primary.events}
+            diff={primary.diff}
             checkpoints={primary.checkpoints}
+            pendingApprovals={pendingCount}
+            terminalEnabled={terminalEnabled}
             sidebarOpen={sidebarOpen}
             onToggleSidebar={() => setSidebarOpen((v) => !v)}
             inspectorOpen={showInspector}
@@ -355,6 +355,16 @@ export function CodeWorkspacePage() {
               setRightTab('diff')
               setShowInspector(true)
               setMobileTab('diff')
+            }}
+            onOpenTerminal={() => {
+              setRightTab('terminal')
+              setShowInspector(true)
+              setMobileTab('diff')
+            }}
+            onOpenInbox={() => {
+              setRightTab('inbox')
+              setShowInspector(true)
+              setMobileTab('inbox')
             }}
           />
         ) : (
