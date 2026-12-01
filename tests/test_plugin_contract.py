@@ -33,12 +33,14 @@ def test_plugin_contract_manifest_sri_routes_and_ws(tmp_path: Path):
     with plugin_test_client(plugin) as harness:
         harness.assert_contract()
 
-        # Verify built ESM + CSS static assets are served
-        js_res = harness.client.get("/_plugins/code/code.js")
+        # Verify built versioned ESM + CSS static assets are served (cache-busted per version)
+        from aiui_code import __version__
+
+        js_res = harness.client.get(f"/_plugins/code/code-{__version__}.js")
         assert js_res.status_code == 200
         assert "registerPage" in js_res.text
 
-        css_res = harness.client.get("/_plugins/code/code.css")
+        css_res = harness.client.get(f"/_plugins/code/code-{__version__}.css")
         assert css_res.status_code == 200
         assert ".ac-shell" in css_res.text
 
