@@ -107,6 +107,26 @@ MCP_TOOLS: list[dict[str, Any]] = [
         ),
     },
     {
+        "name": "code_get_messages",
+        "description": "Read the clean, untruncated Q&A conversation transcript (user prompts and full assistant replies) for a run_id.",
+        "inputSchema": _obj_schema(
+            {"run_id": {"type": "string", "description": "Run ID."}},
+            required=["run_id"],
+        ),
+    },
+    {
+        "name": "code_approve_plan",
+        "description": "Approve a plan-mode run and switch it into execution mode (safe or auto).",
+        "inputSchema": _obj_schema(
+            {
+                "run_id": {"type": "string", "description": "Plan-mode run ID."},
+                "mode": {"type": "string", "enum": ["safe", "auto"], "description": "Execution mode (default safe)."},
+                "note": {"type": "string", "description": "Optional execution instruction."},
+            },
+            required=["run_id"],
+        ),
+    },
+    {
         "name": "code_send_message",
         "description": "Send a follow-up message, inline diff line comments, or approve a plan run (mode='safe').",
         "inputSchema": _obj_schema(
@@ -482,6 +502,24 @@ def _dispatch_client_tool(client: CodeClient, name: str, args: dict[str, Any]) -
         )
     if name == "code_get_run":
         return client.get_run(str(args["run_id"]))
+    if name == "code_get_messages":
+        detail = client.get_run(str(args["run_id"]))
+        msgs = [
+            {
+                "seq": ev.get("seq"),
+                "role": "user" if ev.get("type") == "message.user" else "assistant" if ev.get("type") == "message.completed" else "error",
+                "content": str((ev.get("payload") or {}).get("text") or (ev.get("payload") or {}).get("error") or ""),
+            }
+            for ev in detail.get("events", [])
+            if ev.get("type") in ("message.user", "message.completed", "run.failed")
+        ]
+        return {"run": detail.get("run"), "messages": msgs}
+    if name == "code_approve_plan":
+        return client.send_message(
+            str(args["run_id"]),
+            str(args.get("note") or "Plan approved. Proceed to implement the changes."),
+            mode=str(args.get("mode") or "safe"),
+        )
     if name == "code_send_message":
         return client.send_message(
             str(args["run_id"]),
@@ -588,6 +626,28 @@ async def _dispatch_service_tool(svc: Any, name: str, args: dict[str, Any]) -> A
         if rec is None:
             raise KeyError(f"Run not found: {run_id!r}")
         return {"run": rec.to_dict(), "events": svc.events.history(run_id)}
+    if name == "code_get_messages":
+        run_id = str(args["run_id"])
+        rec = svc.runner.get_run(run_id)
+        if rec is None:
+            raise KeyError(f"Run not found: {run_id!r}")
+        msgs = [
+            {
+                "seq": ev.get("seq"),
+                "role": "user" if ev.get("type") == "message.user" else "assistant" if ev.get("type") == "message.completed" else "error",
+                "content": str((ev.get("payload") or {}).get("text") or (ev.get("payload") or {}).get("error") or ""),
+            }
+            for ev in svc.events.history(run_id)
+            if ev.get("type") in ("message.user", "message.completed", "run.failed")
+        ]
+        return {"run": rec.to_dict(), "messages": msgs}
+    if name == "code_approve_plan":
+        rec = await svc.runner.send_message(
+            str(args["run_id"]),
+            str(args.get("note") or "Plan approved. Proceed to implement the changes."),
+            mode=str(args.get("mode") or "safe"),
+        )
+        return rec.to_dict()
     if name == "code_send_message":
         rec = await svc.runner.send_message(
             str(args["run_id"]),

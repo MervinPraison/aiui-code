@@ -171,14 +171,39 @@ def attach_control_commands(cli: typer.Typer) -> None:
             _run_or_exit(lambda: client.ui_control(run_id=data["id"]))
         _emit(data, as_json, f"Started {data['id']} ({data['engine']}/{data['mode']}, branch={data.get('branch') or '-'})")
 
+    def _extract_messages(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        msgs: list[dict[str, Any]] = []
+        for ev in events:
+            etype = ev.get("type", "")
+            payload = ev.get("payload") or {}
+            if etype == "message.user":
+                msgs.append({"seq": ev.get("seq"), "role": "user", "content": str(payload.get("text") or "")})
+            elif etype == "message.completed":
+                msgs.append({"seq": ev.get("seq"), "role": "assistant", "content": str(payload.get("text") or "")})
+            elif etype == "run.failed":
+                msgs.append({"seq": ev.get("seq"), "role": "error", "content": str(payload.get("error") or "")})
+        return msgs
+
+    def _wait_for_run(client: CodeClient, run_id: str, timeout: float = 300.0) -> dict[str, Any]:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            data = _run_or_exit(lambda: client.get_run(run_id))
+            status = str((data.get("run") or {}).get("status") or "")
+            if status in {"completed", "failed", "interrupted"}:
+                return data
+            time.sleep(0.4)
+        return _run_or_exit(lambda: client.get_run(run_id))
+
     @runs_app.command("show")
+    @runs_app.command("get")
     def runs_show(
         run_id: str = typer.Argument(..., help="Run ID."),
+        full: bool = typer.Option(False, "--full", help="Do not truncate event payloads."),
         url: Optional[str] = url_opt,
         token: Optional[str] = token_opt,
         as_json: bool = json_opt,
     ) -> None:
-        """Show run details and event history."""
+        """Show run details and event history (alias: get)."""
         client = _make_client(url, token)
         data = _run_or_exit(lambda: client.get_run(run_id))
         run = data.get("run", {})
@@ -189,15 +214,40 @@ def attach_control_commands(cli: typer.Typer) -> None:
             f"diff: {run.get('changed_files', 0)} files (+{run.get('additions', 0)}/-{run.get('deletions', 0)})",
             f"events: {len(events)}",
         ]
-        for ev in events[-10:]:
-            lines.append(f"  #{ev.get('seq')} {ev.get('type')}: {json.dumps(ev.get('payload', {}))[:140]}")
+        shown = events if full else events[-10:]
+        for ev in shown:
+            raw = json.dumps(ev.get("payload", {}))
+            lines.append(f"  #{ev.get('seq')} {ev.get('type')}: {raw if full else raw[:140]}")
         _emit(data, as_json, "\n".join(lines))
 
+    @runs_app.command("messages")
+    def runs_messages(
+        run_id: str = typer.Argument(..., help="Run ID."),
+        url: Optional[str] = url_opt,
+        token: Optional[str] = token_opt,
+        as_json: bool = json_opt,
+    ) -> None:
+        """Print the full untruncated Q&A conversation transcript for a run."""
+        client = _make_client(url, token)
+        data = _run_or_exit(lambda: client.get_run(run_id))
+        run = data.get("run", {})
+        msgs = _extract_messages(data.get("events", []))
+        if as_json:
+            _emit({"run_id": run_id, "status": run.get("status"), "mode": run.get("mode"), "messages": msgs}, True)
+            return
+        if not msgs:
+            typer.echo(f"No messages yet for {run_id} ({run.get('status')}).")
+            return
+        blocks = [f"[{m['role'].upper()} #{m['seq']}]\n{m['content']}" for m in msgs]
+        typer.echo("\n\n".join(blocks))
+
     @runs_app.command("message")
+    @runs_app.command("send")
     def runs_message(
         run_id: str = typer.Argument(..., help="Run ID."),
         text: str = typer.Argument("", help="Follow-up message text."),
         mode: Optional[str] = typer.Option(None, "--mode", help="Optionally switch run mode (e.g. safe to execute a plan)."),
+        wait: bool = typer.Option(False, "--wait", "-w", help="Wait for the agent reply and print it."),
         comment: Optional[list[str]] = typer.Option(
             None,
             "--comment",
@@ -208,11 +258,46 @@ def attach_control_commands(cli: typer.Typer) -> None:
         token: Optional[str] = token_opt,
         as_json: bool = json_opt,
     ) -> None:
-        """Send a follow-up message or inline diff review comments to a run."""
+        """Send a follow-up message or inline diff review comments to a run (alias: send)."""
         client = _make_client(url, token)
         parsed = [_parse_comment(c) for c in (comment or [])]
         data = _run_or_exit(lambda: client.send_message(run_id, text, line_comments=parsed or None, mode=mode))
+        if wait:
+            detail = _wait_for_run(client, run_id)
+            msgs = _extract_messages(detail.get("events", []))
+            last_reply = next((m["content"] for m in reversed(msgs) if m["role"] == "assistant"), "")
+            _emit(
+                {"run": detail.get("run"), "reply": last_reply, "messages": msgs},
+                as_json,
+                last_reply or f"Run {run_id} finished ({(detail.get('run') or {}).get('status')})",
+            )
+            return
         _emit(data, as_json, f"Sent message to {data['id']} (status={data['status']}, mode={data['mode']})")
+
+    @runs_app.command("approve-plan")
+    def runs_approve_plan(
+        run_id: str = typer.Argument(..., help="Plan-mode run ID to approve and execute."),
+        note: str = typer.Option(
+            "Plan approved. Proceed to implement the changes.",
+            "--note",
+            help="Optional instruction to send alongside approval.",
+        ),
+        mode: str = typer.Option("safe", "--mode", help="Execution mode after approval: safe or auto."),
+        wait: bool = typer.Option(False, "--wait", "-w", help="Wait for execution to finish and print reply."),
+        url: Optional[str] = url_opt,
+        token: Optional[str] = token_opt,
+        as_json: bool = json_opt,
+    ) -> None:
+        """Approve a completed plan run and execute it (CLI parity with 'Approve Plan & Execute')."""
+        client = _make_client(url, token)
+        data = _run_or_exit(lambda: client.send_message(run_id, note, mode=mode))
+        if wait:
+            detail = _wait_for_run(client, run_id)
+            msgs = _extract_messages(detail.get("events", []))
+            last_reply = next((m["content"] for m in reversed(msgs) if m["role"] == "assistant"), "")
+            _emit({"run": detail.get("run"), "reply": last_reply}, as_json, last_reply or f"Executed {run_id}")
+            return
+        _emit(data, as_json, f"Approved plan {data['id']} (status={data['status']}, mode={data['mode']})")
 
     @runs_app.command("steer")
     def runs_steer(
