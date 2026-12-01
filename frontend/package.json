@@ -6,7 +6,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
-    "test": "node --test --experimental-strip-types src/diff/parseDiff.test.ts"
+    "test": "node --test --experimental-strip-types src/diff/parseDiff.test.ts src/utils/ansi.test.ts"
   },
   "devDependencies": {
     "@types/react": "^19.2.5",

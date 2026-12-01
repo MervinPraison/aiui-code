@@ -704,8 +704,30 @@ class LocalCodeRunner:
             self.events.publish(rec.id, "message.delta", {"text": out})
         return out
 
+    async def refresh_diff(self, run_id: str) -> None:
+        """Recompute diff stats for a run and publish diff.updated."""
+        rec = self._runs.get(run_id)
+        if rec is None:
+            return
+        await self._refresh_diff(rec)
+
     async def _refresh_diff(self, rec: RunRecord) -> None:
         try:
+            if not Path(rec.cwd).exists():
+                rec.additions = 0
+                rec.deletions = 0
+                rec.changed_files = 0
+                self.events.publish(
+                    rec.id,
+                    "diff.updated",
+                    {
+                        "additions": 0,
+                        "deletions": 0,
+                        "changed_files": 0,
+                        "branch": rec.branch,
+                    },
+                )
+                return
             summary = await self.diffs.diff_summary(rec.cwd)
             rec.additions = int(summary.get("additions", 0))
             rec.deletions = int(summary.get("deletions", 0))

@@ -47,6 +47,14 @@ function useRunStream(runId: string) {
     void refresh()
     let closed = false
     let sock: WebSocket | null = null
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null
+    const scheduleRefresh = () => {
+      if (refreshTimer !== null) return
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null
+        if (!closed) void refresh()
+      }, 150)
+    }
     void codeApi
       .openRunSocket(runId, 0)
       .then((ws) => {
@@ -66,7 +74,7 @@ function useRunStream(runId: string) {
               ev.type === 'run.retried' ||
               ev.type === 'diff.updated'
             ) {
-              void refresh()
+              scheduleRefresh()
             }
           } catch {
             // Ignore malformed frame.
@@ -77,6 +85,7 @@ function useRunStream(runId: string) {
 
     return () => {
       closed = true
+      if (refreshTimer !== null) clearTimeout(refreshTimer)
       sock?.close()
     }
   }, [refresh, runId])
@@ -85,11 +94,11 @@ function useRunStream(runId: string) {
 }
 
 export function CodeWorkspacePage() {
-  const wsData = useLiveData('code:workspaces', (signal) => codeApi.workspaces(signal), { intervalMs: 15_000 })
-  const runsData = useLiveData('code:runs', (signal) => codeApi.runs(undefined, signal), { intervalMs: 5_000 })
+  const wsData = useLiveData('code:workspaces', (signal) => codeApi.workspaces(signal), { intervalMs: 20_000 })
+  const runsData = useLiveData('code:runs', (signal) => codeApi.runs(undefined, signal), { intervalMs: 15_000 })
   const enginesData = useLiveData('code:engines', (signal) => codeApi.engines(signal), { intervalMs: 60_000 })
-  const healthData = useLiveData('code:health', (signal) => codeApi.health(signal), { intervalMs: 15_000 })
-  const approvalsData = useLiveData('code:approvals', (signal) => codeApi.approvals(undefined, signal), { intervalMs: 5_000 })
+  const healthData = useLiveData('code:health', (signal) => codeApi.health(signal), { intervalMs: 20_000 })
+  const approvalsData = useLiveData('code:approvals', (signal) => codeApi.approvals(undefined, signal), { intervalMs: 15_000 })
 
   const workspaces = wsData.data?.workspaces ?? []
   const allowWebAdd = wsData.data?.allow_web_add ?? false
@@ -124,6 +133,15 @@ export function CodeWorkspacePage() {
   useEffect(() => {
     let closed = false
     let sock: WebSocket | null = null
+    const timers: Partial<Record<'workspaces' | 'runs' | 'approvals', ReturnType<typeof setTimeout>>> = {}
+    const schedule = (key: 'workspaces' | 'runs' | 'approvals') => {
+      if (timers[key]) return
+      timers[key] = setTimeout(() => {
+        delete timers[key]
+        if (!closed) void refreshersRef.current[key]()
+      }, 250)
+    }
+
     void codeApi
       .openGlobalSocket()
       .then((ws) => {
@@ -143,9 +161,9 @@ export function CodeWorkspacePage() {
                 type: 'warning',
                 category: 'code-approval',
               })
-              void refreshersRef.current.approvals()
+              schedule('approvals')
             } else if (ev.type === 'approval.resolved') {
-              void refreshersRef.current.approvals()
+              schedule('approvals')
             } else if (ev.type === 'ui.control') {
               const p = ev.payload
               if (typeof p.run_id === 'string' && p.run_id) {
@@ -169,12 +187,12 @@ export function CodeWorkspacePage() {
                 setMobileTab('thread')
               }
               if (p.refresh === true || p.run_id || p.split_run_id) {
-                void refreshersRef.current.workspaces()
-                void refreshersRef.current.runs()
-                void refreshersRef.current.approvals()
+                schedule('workspaces')
+                schedule('runs')
+                schedule('approvals')
               }
             } else if (ev.type.startsWith('run.') || ev.type === 'diff.updated') {
-              void refreshersRef.current.runs()
+              schedule('runs')
             }
           } catch {
             // Ignore malformed frame.
@@ -184,6 +202,9 @@ export function CodeWorkspacePage() {
       .catch(() => {})
     return () => {
       closed = true
+      Object.values(timers).forEach((t) => {
+        if (t) clearTimeout(t)
+      })
       sock?.close()
     }
   }, [])
@@ -404,7 +425,10 @@ export function CodeWorkspacePage() {
               <DiffReviewPane
                 run={primary.run}
                 diff={primary.diff}
-                onRefresh={() => void primary.refresh()}
+                onRefresh={() => {
+                  void primary.refresh()
+                  void runsData.refresh()
+                }}
                 onCommentsSent={() => {
                   void primary.refresh()
                   void runsData.refresh()

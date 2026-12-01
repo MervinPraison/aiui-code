@@ -1,4 +1,13 @@
+import { useEffect, useState } from 'react'
 import type { LayoutProps } from '@aiui/sdk'
+
+function detectDarkMode(): boolean {
+  if (typeof document === 'undefined') return true
+  const root = document.documentElement
+  if (root.classList.contains('dark')) return true
+  if (root.classList.contains('light')) return false
+  return root.dataset.theme !== 'light'
+}
 
 /**
  * Full-bleed PraisonAI Code layout frame (ADR 0003).
@@ -6,6 +15,15 @@ import type { LayoutProps } from '@aiui/sdk'
  * owns 100% of the viewport cleanly like Cursor Agents / Codex App.
  */
 export function CodeLayout({ Outlet, chrome }: LayoutProps) {
+  const [isDark, setIsDark] = useState<boolean>(detectDarkMode)
+
+  useEffect(() => {
+    setIsDark(detectDarkMode())
+    const obs = new MutationObserver(() => setIsDark(detectDarkMode()))
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] })
+    return () => obs.disconnect()
+  }, [])
+
   return (
     <div className="ac-frame" data-testid="aiui-code-layout">
       <header className="ac-topbar">
@@ -27,11 +45,15 @@ export function CodeLayout({ Outlet, chrome }: LayoutProps) {
           <button
             type="button"
             className="ac-btn ac-btn-ghost ac-btn-xs"
-            onClick={() => chrome.toggleColorMode()}
-            aria-label="Toggle light and dark theme"
-            title="Switch light / dark theme"
+            onClick={() => {
+              chrome.toggleColorMode()
+              setIsDark(detectDarkMode())
+            }}
+            aria-pressed={isDark}
+            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+            title={isDark ? 'Current theme: Dark — click to switch to Light' : 'Current theme: Light — click to switch to Dark'}
           >
-            Theme
+            {isDark ? 'Dark' : 'Light'}
           </button>
           <chrome.Slot name="header:right" className="ac-topbar-slot" />
         </div>

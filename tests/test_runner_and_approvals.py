@@ -159,3 +159,50 @@ async def test_plan_mode_readonly_tools_and_upgrade_to_safe(tmp_path: Path):
     assert "write_workspace_file" in safe_tools
 
     await svc.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_commit_and_worktree_merge_refresh_run_changed_files_badge(tmp_path: Path) -> None:
+    """Committing or merging a worktree immediately resets run.changed_files to 0."""
+    from starlette.applications import Starlette
+    from starlette.routing import Mount
+    from starlette.testclient import TestClient
+
+    from aiui_code.routes import build_routes
+
+    repo = tmp_path / "repo-refresh"
+    _init_repo(repo)
+    svc = CodeServiceContainer(state_dir=tmp_path / "state")
+    ws = svc.workspaces.add(str(repo))
+    run = await svc.runner.start_run(
+        workspace_id=ws.id,
+        prompt="Update hello [WRITE:hello.txt=committed]",
+        engine="mock",
+        mode="auto",
+        use_worktree=True,
+    )
+    for _ in range(250):
+        if svc.runner.get_run(run.id).status == "completed":
+            break
+        await asyncio.sleep(0.02)
+
+    assert svc.runner.get_run(run.id).status == "completed"
+    assert svc.runner.get_run(run.id).changed_files == 1
+
+    app = Starlette(routes=[Mount("/api/plugins/code", routes=build_routes(svc))])
+    with TestClient(app) as client:
+        commit_resp = client.post(
+            f"/api/plugins/code/runs/{run.id}/commit",
+            json={"message": "feat: update hello"},
+        )
+        assert commit_resp.status_code == 200
+        run_after_commit = client.get(f"/api/plugins/code/runs/{run.id}").json()["run"]
+        assert run_after_commit["changed_files"] == 0
+        assert run_after_commit["additions"] == 0
+        assert run_after_commit["deletions"] == 0
+
+        merge_resp = client.post(f"/api/plugins/code/runs/{run.id}/worktree/merge", json={})
+        assert merge_resp.status_code == 200
+        assert (repo / "hello.txt").read_text(encoding="utf-8").strip() == "committed"
+
+    await svc.shutdown()

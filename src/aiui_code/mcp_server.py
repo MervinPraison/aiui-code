@@ -614,29 +614,38 @@ async def _dispatch_service_tool(svc: Any, name: str, args: dict[str, Any]) -> A
             raise KeyError(f"Run not found: {args['run_id']!r}")
         return await svc.diffs.diff_summary(rec.cwd)
     if name == "code_commit_run":
-        rec = svc.runner.get_run(str(args["run_id"]))
+        run_id = str(args["run_id"])
+        rec = svc.runner.get_run(run_id)
         if rec is None:
-            raise KeyError(f"Run not found: {args['run_id']!r}")
-        return await svc.diffs.commit(rec.cwd, str(args["message"]))
+            raise KeyError(f"Run not found: {run_id!r}")
+        res = await svc.diffs.commit(rec.cwd, str(args["message"]))
+        await svc.runner.refresh_diff(run_id)
+        return res
     if name == "code_merge_worktree":
-        rec = svc.runner.get_run(str(args["run_id"]))
+        run_id = str(args["run_id"])
+        rec = svc.runner.get_run(run_id)
         if rec is None:
-            raise KeyError(f"Run not found: {args['run_id']!r}")
+            raise KeyError(f"Run not found: {run_id!r}")
         if not rec.is_worktree or not rec.worktree_slug:
             raise ValueError("Run does not have an isolated worktree")
-        return await svc.worktrees.merge(
+        res = await svc.worktrees.merge(
             rec.workspace_path,
             rec.worktree_slug,
             branch=rec.branch or None,
             target_branch=args.get("target_branch"),
         )
+        await svc.runner.refresh_diff(run_id)
+        return res
     if name == "code_discard_worktree":
-        rec = svc.runner.get_run(str(args["run_id"]))
+        run_id = str(args["run_id"])
+        rec = svc.runner.get_run(run_id)
         if rec is None:
-            raise KeyError(f"Run not found: {args['run_id']!r}")
+            raise KeyError(f"Run not found: {run_id!r}")
         if not rec.is_worktree or not rec.worktree_slug:
             raise ValueError("Run does not have an isolated worktree")
-        return await svc.worktrees.discard(rec.workspace_path, rec.worktree_slug, branch=rec.branch or None)
+        res = await svc.worktrees.discard(rec.workspace_path, rec.worktree_slug, branch=rec.branch or None)
+        await svc.runner.refresh_diff(run_id)
+        return res
     if name == "code_openship_review":
         rec = svc.runner.get_run(str(args["run_id"]))
         if rec is None:
@@ -657,10 +666,13 @@ async def _dispatch_service_tool(svc: Any, name: str, args: dict[str, Any]) -> A
             raise KeyError(f"Run not found: {args['run_id']!r}")
         return {"checkpoints": await svc.checkpoints.list_checkpoints(rec.cwd)}
     if name == "code_restore_checkpoint":
-        rec = svc.runner.get_run(str(args["run_id"]))
+        run_id = str(args["run_id"])
+        rec = svc.runner.get_run(run_id)
         if rec is None:
-            raise KeyError(f"Run not found: {args['run_id']!r}")
-        return await svc.checkpoints.restore(rec.cwd, str(args["checkpoint_id"]))
+            raise KeyError(f"Run not found: {run_id!r}")
+        res = await svc.checkpoints.restore(rec.cwd, str(args["checkpoint_id"]))
+        await svc.runner.refresh_diff(run_id)
+        return res
     if name == "code_list_approvals":
         return {"approvals": svc.approvals.list(status=args.get("status") or None)}
     if name == "code_resolve_approval":

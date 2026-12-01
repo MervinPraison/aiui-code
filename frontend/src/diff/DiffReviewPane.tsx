@@ -180,7 +180,7 @@ export function DiffReviewPane({ run, diff, onRefresh, onCommentsSent }: DiffRev
       {files.length === 0 ? (
         <div className="ac-empty">No uncommitted changes in this workspace yet.</div>
       ) : (
-        <div className="ac-diff-layout">
+        <div className={`ac-diff-layout ${mode === 'split' ? 'is-split-mode' : ''}`}>
           <ul className="ac-file-list" aria-label="Changed files">
             {files.map((f) => (
               <li key={f.path}>
@@ -378,42 +378,60 @@ export function DiffReviewPane({ run, diff, onRefresh, onCommentsSent }: DiffRev
         </div>
       )}
 
-      {(comments.length > 0 || files.length > 0) && (
+      {(comments.length > 0 || files.length > 0 || run.is_worktree) && (
         <div className="ac-review-footer">
-          <div className="ac-review-send">
-            <textarea
-              className="ac-textarea"
-              rows={2}
-              placeholder={
-                comments.length > 0
-                  ? `${comments.length} inline comment(s) queued — optional summary note (Cmd+Enter to send to agent)`
-                  : 'Ask the agent to refine this diff (Cmd+Enter to send)'
-              }
-              value={extraNote}
-              onChange={(e) => setExtraNote(e.target.value)}
-              onKeyDown={onComposerKeyDown}
-            />
-            <button
-              type="button"
-              className="ac-btn ac-btn-primary"
-              disabled={busy || (comments.length === 0 && !extraNote.trim())}
-              onClick={() => void sendReviewToAgent()}
-            >
-              Send Review ({comments.length})
-            </button>
-          </div>
+          {(comments.length > 0 || files.length > 0) && (
+            <>
+              <div className="ac-review-send">
+                <textarea
+                  className="ac-textarea"
+                  rows={2}
+                  placeholder={
+                    comments.length > 0
+                      ? `${comments.length} inline comment(s) queued — optional summary note (Cmd+Enter to send to agent)`
+                      : 'Ask the agent to refine this diff (Cmd+Enter to send)'
+                  }
+                  value={extraNote}
+                  onChange={(e) => setExtraNote(e.target.value)}
+                  onKeyDown={onComposerKeyDown}
+                />
+                <button
+                  type="button"
+                  className="ac-btn ac-btn-primary"
+                  disabled={busy || (comments.length === 0 && !extraNote.trim())}
+                  onClick={() => void sendReviewToAgent()}
+                >
+                  Send Review ({comments.length})
+                </button>
+              </div>
+
+              <div className="ac-commit-row">
+                <input
+                  type="text"
+                  className="ac-input"
+                  placeholder="Commit message..."
+                  value={commitMsg}
+                  onChange={(e) => setCommitMsg(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && commitMsg.trim() && !busy) {
+                      e.preventDefault()
+                      void handleCommit()
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="ac-btn ac-btn-primary"
+                  disabled={busy || !commitMsg.trim()}
+                  onClick={() => void handleCommit()}
+                >
+                  Commit
+                </button>
+              </div>
+            </>
+          )}
 
           <div className="ac-git-actions">
-            <input
-              type="text"
-              className="ac-input"
-              placeholder="Commit message..."
-              value={commitMsg}
-              onChange={(e) => setCommitMsg(e.target.value)}
-            />
-            <button type="button" className="ac-btn" disabled={busy || !commitMsg.trim()} onClick={() => void handleCommit()}>
-              Commit
-            </button>
             {run.is_worktree && (
               <>
                 <button type="button" className="ac-btn" disabled={busy} onClick={() => void handleMerge()}>

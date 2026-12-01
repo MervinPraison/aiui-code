@@ -224,6 +224,7 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
             res = await svc.diffs.commit(rec.cwd, str(body.get("message") or ""))
         except (ValueError, RuntimeError) as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
+        await svc.runner.refresh_diff(run_id)
         return JSONResponse(res)
 
     async def post_worktree_merge(request: Request) -> JSONResponse:
@@ -243,6 +244,7 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
             )
         except (SecurityError, RuntimeError) as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
+        await svc.runner.refresh_diff(run_id)
         return JSONResponse(res)
 
     async def post_worktree_discard(request: Request) -> JSONResponse:
@@ -253,6 +255,7 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
         if not rec.is_worktree or not rec.worktree_slug:
             return JSONResponse({"error": "Run does not have an isolated worktree"}, status_code=400)
         res = await svc.worktrees.discard(rec.workspace_path, rec.worktree_slug, branch=rec.branch or None)
+        await svc.runner.refresh_diff(run_id)
         return JSONResponse(res)
 
     async def post_openship_review(request: Request) -> JSONResponse:
@@ -292,7 +295,9 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
         rec = svc.runner.get_run(run_id)
         if rec is None:
             return JSONResponse({"error": "Run not found"}, status_code=404)
-        return JSONResponse(await svc.checkpoints.restore(rec.cwd, cp_id))
+        res = await svc.checkpoints.restore(rec.cwd, cp_id)
+        await svc.runner.refresh_diff(run_id)
+        return JSONResponse(res)
 
     async def list_approvals(request: Request) -> JSONResponse:
         status = request.query_params.get("status") or None

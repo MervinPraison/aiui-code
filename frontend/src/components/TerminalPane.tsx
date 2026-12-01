@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { codeApi } from '../api'
 import type { RunEvent } from '../types'
+import { stripAnsi } from '../utils/ansi'
 
 interface TerminalPaneProps {
   workspaceId: string
@@ -30,7 +31,9 @@ export function TerminalPane({ workspaceId, terminalEnabled, events }: TerminalP
         wsRef.current = ws
         setConnected(true)
         ws.addEventListener('message', (ev) => {
-          setPtyLog((prev) => (prev + String(ev.data)).slice(-20_000))
+          const clean = stripAnsi(String(ev.data))
+          if (!clean) return
+          setPtyLog((prev) => (prev + clean).slice(-20_000))
         })
         ws.addEventListener('close', () => setConnected(false))
       })
