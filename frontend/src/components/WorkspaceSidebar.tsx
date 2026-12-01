@@ -1,4 +1,5 @@
-import { useEffect, useState, type MouseEvent } from 'react'
+import { useState, type MouseEvent } from 'react'
+import sdk, { useThemeMode } from '@aiui/sdk'
 import { useCodeChrome } from '../chromeContext'
 import type { RunRecord, WorkspaceRecord } from '../types'
 import {
@@ -30,14 +31,6 @@ interface WorkspaceSidebarProps {
   onOpenInbox: () => void
   onOpenTerminal: () => void
   onToggleCollapse?: () => void
-}
-
-function detectDarkMode(): boolean {
-  if (typeof document === 'undefined') return true
-  const root = document.documentElement
-  if (root.classList.contains('dark')) return true
-  if (root.classList.contains('light')) return false
-  return root.dataset.theme !== 'light'
 }
 
 function formatAge(iso: string): string {
@@ -76,14 +69,16 @@ export function WorkspaceSidebar({
   const [filter, setFilter] = useState('')
   const [showFilter, setShowFilter] = useState(false)
   const [err, setErr] = useState('')
-  const [isDark, setIsDark] = useState<boolean>(detectDarkMode)
+  const themeMode = useThemeMode()
+  const isDark = themeMode === 'dark'
 
-  useEffect(() => {
-    setIsDark(detectDarkMode())
-    const obs = new MutationObserver(() => setIsDark(detectDarkMode()))
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] })
-    return () => obs.disconnect()
-  }, [])
+  const toggleTheme = () => {
+    if (sdk.SDK_FEATURES?.includes('theme-control') && typeof sdk.toggleThemeMode === 'function') {
+      ;(sdk.toggleThemeMode as () => void)()
+    } else {
+      chrome?.toggleColorMode()
+    }
+  }
 
   const submitFolder = async () => {
     if (!folderPath.trim()) return
@@ -336,22 +331,17 @@ export function WorkspaceSidebar({
       </div>
 
       <footer className="ac-sidebar-foot">
-        {chrome && (
-          <button
-            type="button"
-            className="ac-foot-btn"
-            onClick={() => {
-              chrome.toggleColorMode()
-              setIsDark(detectDarkMode())
-            }}
-            aria-pressed={isDark}
-            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-            title={isDark ? 'Switch to Light theme' : 'Switch to Dark theme'}
-          >
-            {isDark ? <IconMoon size={14} /> : <IconSun size={14} />}
-            <span>{isDark ? 'Dark' : 'Light'}</span>
-          </button>
-        )}
+        <button
+          type="button"
+          className="ac-foot-btn"
+          onClick={toggleTheme}
+          aria-pressed={isDark}
+          aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+          title={isDark ? 'Switch to Light theme' : 'Switch to Dark theme'}
+        >
+          {isDark ? <IconMoon size={14} /> : <IconSun size={14} />}
+          <span>{isDark ? 'Dark' : 'Light'}</span>
+        </button>
         <span className="ac-foot-status">Local</span>
         {chrome && <chrome.Slot name="header:right" className="ac-topbar-slot" />}
       </footer>

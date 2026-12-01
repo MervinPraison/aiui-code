@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { codeApi } from '../api'
+import { usePluginSocket } from '../hooks/usePluginSocket'
 import type { RunEvent } from '../types'
 import { stripAnsi } from '../utils/ansi'
 
@@ -12,39 +12,24 @@ interface TerminalPaneProps {
 export function TerminalPane({ workspaceId, terminalEnabled, events }: TerminalPaneProps) {
   const [ptyLog, setPtyLog] = useState('')
   const [cmd, setCmd] = useState('')
-  const [connected, setConnected] = useState(false)
-  const wsRef = useRef<WebSocket | null>(null)
   const outputRef = useRef<HTMLPreElement | null>(null)
 
   useEffect(() => {
     setPtyLog('')
-    setConnected(false)
-    if (!terminalEnabled || !workspaceId) return
-    let closed = false
-    void codeApi
-      .openPtySocket(workspaceId)
-      .then((ws) => {
-        if (closed) {
-          ws.close()
-          return
-        }
-        wsRef.current = ws
-        setConnected(true)
-        ws.addEventListener('message', (ev) => {
-          const clean = stripAnsi(String(ev.data))
-          if (!clean) return
-          setPtyLog((prev) => (prev + clean).slice(-20_000))
-        })
-        ws.addEventListener('close', () => setConnected(false))
-      })
-      .catch(() => setConnected(false))
-
-    return () => {
-      closed = true
-      wsRef.current?.close()
-      wsRef.current = null
-    }
   }, [terminalEnabled, workspaceId])
+
+  const { connected, sendJson } = usePluginSocket(
+    terminalEnabled && workspaceId ? `/api/plugins/code/ws/pty/${encodeURIComponent(workspaceId)}` : null,
+    {
+      enabled: terminalEnabled && Boolean(workspaceId),
+      reconnect: false,
+      onMessage: (ev) => {
+        const clean = stripAnsi(String(ev.data))
+        if (!clean) return
+        setPtyLog((prev) => (prev + clean).slice(-20_000))
+      },
+    },
+  )
 
   useEffect(() => {
     if (outputRef.current) {
@@ -54,14 +39,14 @@ export function TerminalPane({ workspaceId, terminalEnabled, events }: TerminalP
 
   const sendLine = (e: FormEvent) => {
     e.preventDefault()
-    if (!wsRef.current || !connected) return
-    wsRef.current.send(JSON.stringify({ type: 'input', data: `${cmd}\n` }))
+    if (!connected) return
+    sendJson({ type: 'input', data: `${cmd}\n` })
     setCmd('')
   }
 
   const sendCtrlC = () => {
-    if (!wsRef.current || !connected) return
-    wsRef.current.send(JSON.stringify({ type: 'input', data: '\x03' }))
+    if (!connected) return
+    sendJson({ type: 'input', data: '\x03' })
   }
 
   const commandEvents = events.filter((ev) => ev.type === 'tool.call' || ev.type === 'tool.result')

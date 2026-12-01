@@ -9,6 +9,7 @@ import { RunThread } from './components/RunThread'
 import { TerminalPane } from './components/TerminalPane'
 import { WorkspaceSidebar } from './components/WorkspaceSidebar'
 import { DiffReviewPane } from './diff/DiffReviewPane'
+import { usePluginSocket } from './hooks/usePluginSocket'
 import type { CheckpointItem, DiffSummary, PendingApproval, RunEvent, RunRecord } from './types'
 
 type RightTab = 'diff' | 'inbox' | 'terminal'
@@ -37,6 +38,15 @@ function useRunStream(runId: string) {
     }
   }, [runId])
 
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const scheduleRefresh = useCallback(() => {
+    if (refreshTimerRef.current !== null) return
+    refreshTimerRef.current = setTimeout(() => {
+      refreshTimerRef.current = null
+      void refresh()
+    }, 150)
+  }, [refresh])
+
   useEffect(() => {
     if (!runId) {
       setRun(null)
@@ -46,50 +56,31 @@ function useRunStream(runId: string) {
       return
     }
     void refresh()
-    let closed = false
-    let sock: WebSocket | null = null
-    let refreshTimer: ReturnType<typeof setTimeout> | null = null
-    const scheduleRefresh = () => {
-      if (refreshTimer !== null) return
-      refreshTimer = setTimeout(() => {
-        refreshTimer = null
-        if (!closed) void refresh()
-      }, 150)
-    }
-    void codeApi
-      .openRunSocket(runId, 0)
-      .then((ws) => {
-        if (closed) {
-          ws.close()
-          return
-        }
-        sock = ws
-        ws.addEventListener('message', (msg) => {
-          try {
-            const ev = JSON.parse(String(msg.data)) as RunEvent
-            setEvents((prev) => (prev.some((x) => x.seq === ev.seq) ? prev : [...prev, ev]))
-            if (
-              ev.type === 'run.completed' ||
-              ev.type === 'run.failed' ||
-              ev.type === 'run.interrupted' ||
-              ev.type === 'run.retried' ||
-              ev.type === 'diff.updated'
-            ) {
-              scheduleRefresh()
-            }
-          } catch {
-            // Ignore malformed frame.
-          }
-        })
-      })
-      .catch(() => {})
-
     return () => {
-      closed = true
-      if (refreshTimer !== null) clearTimeout(refreshTimer)
-      sock?.close()
+      if (refreshTimerRef.current !== null) {
+        clearTimeout(refreshTimerRef.current)
+        refreshTimerRef.current = null
+      }
     }
   }, [refresh, runId])
+
+  usePluginSocket(runId ? `/api/plugins/code/ws/runs/${encodeURIComponent(runId)}?after_seq=0` : null, {
+    enabled: Boolean(runId),
+    onJson: (raw) => {
+      const ev = raw as RunEvent
+      if (!ev || typeof ev.seq !== 'number') return
+      setEvents((prev) => (prev.some((x) => x.seq === ev.seq) ? prev : [...prev, ev]))
+      if (
+        ev.type === 'run.completed' ||
+        ev.type === 'run.failed' ||
+        ev.type === 'run.interrupted' ||
+        ev.type === 'run.retried' ||
+        ev.type === 'diff.updated'
+      ) {
+        scheduleRefresh()
+      }
+    },
+  })
 
   return { run, events, diff, checkpoints, refresh }
 }
@@ -133,87 +124,74 @@ export function CodeWorkspacePage() {
     approvals: approvalsData.refresh,
   }
 
-  // Global WS feed: syncs approval requests, live runs, and CLI/MCP ui.control commands.
-  useEffect(() => {
-    let closed = false
-    let sock: WebSocket | null = null
-    const timers: Partial<Record<'workspaces' | 'runs' | 'approvals', ReturnType<typeof setTimeout>>> = {}
-    const schedule = (key: 'workspaces' | 'runs' | 'approvals') => {
-      if (timers[key]) return
-      timers[key] = setTimeout(() => {
-        delete timers[key]
-        if (!closed) void refreshersRef.current[key]()
-      }, 250)
-    }
+  // Global WS feed (auto-reconnecting via @aiui/sdk useWebSocket): syncs approvals, live runs, and CLI/MCP ui.control.
+  const globalTimersRef = useRef<Partial<Record<'workspaces' | 'runs' | 'approvals', ReturnType<typeof setTimeout>>>>({})
+  const scheduleGlobal = useCallback((key: 'workspaces' | 'runs' | 'approvals') => {
+    if (globalTimersRef.current[key]) return
+    globalTimersRef.current[key] = setTimeout(() => {
+      delete globalTimersRef.current[key]
+      void refreshersRef.current[key]()
+    }, 250)
+  }, [])
 
-    void codeApi
-      .openGlobalSocket()
-      .then((ws) => {
-        if (closed) {
-          ws.close()
-          return
-        }
-        sock = ws
-        ws.addEventListener('message', (msg) => {
-          try {
-            const ev = JSON.parse(String(msg.data)) as RunEvent
-            if (ev.type === 'approval.requested') {
-              const tool = String(ev.payload.tool_name || 'tool')
-              notify('Approval required', { description: `${tool} requested in task ${ev.run_id}` })
-              notifications.push({
-                title: `Approval needed: ${tool}`,
-                type: 'warning',
-                category: 'code-approval',
-              })
-              schedule('approvals')
-            } else if (ev.type === 'approval.resolved') {
-              schedule('approvals')
-            } else if (ev.type === 'ui.control') {
-              const p = ev.payload
-              if (typeof p.run_id === 'string' && p.run_id) {
-                setActiveRunId(p.run_id)
-                setShowInspector(true)
-                setMobileTab('thread')
-              }
-              if (p.clear_split === true) {
-                setSplitRunId('')
-              } else if (typeof p.split_run_id === 'string' && p.split_run_id) {
-                setSplitRunId(p.split_run_id)
-              }
-              if (p.tab === 'diff' || p.tab === 'inbox' || p.tab === 'terminal') {
-                setRightTab(p.tab)
-                setShowInspector(true)
-                if (p.tab === 'diff' || p.tab === 'inbox') setMobileTab(p.tab)
-              }
-              if (p.open_new_run === true) {
-                const wsTarget = typeof p.workspace_id === 'string' && p.workspace_id ? p.workspace_id : ''
-                setActiveRunId('')
-                setShowInspector(false)
-                if (wsTarget) setComposerWsId(wsTarget)
-                setMobileTab('thread')
-              }
-              if (p.refresh === true || p.run_id || p.split_run_id) {
-                schedule('workspaces')
-                schedule('runs')
-                schedule('approvals')
-              }
-            } else if (ev.type.startsWith('run.') || ev.type === 'diff.updated') {
-              schedule('runs')
-            }
-          } catch {
-            // Ignore malformed frame.
-          }
-        })
-      })
-      .catch(() => {})
+  useEffect(() => {
+    const timers = globalTimersRef.current
     return () => {
-      closed = true
       Object.values(timers).forEach((t) => {
         if (t) clearTimeout(t)
       })
-      sock?.close()
     }
   }, [])
+
+  usePluginSocket('/api/plugins/code/ws/events', {
+    onJson: (raw) => {
+      const ev = raw as RunEvent
+      if (!ev || typeof ev.type !== 'string') return
+      if (ev.type === 'approval.requested') {
+        const tool = String(ev.payload.tool_name || 'tool')
+        notify('Approval required', { description: `${tool} requested in task ${ev.run_id}` })
+        notifications.push({
+          title: `Approval needed: ${tool}`,
+          type: 'warning',
+          category: 'code-approval',
+        })
+        scheduleGlobal('approvals')
+      } else if (ev.type === 'approval.resolved') {
+        scheduleGlobal('approvals')
+      } else if (ev.type === 'ui.control') {
+        const p = ev.payload
+        if (typeof p.run_id === 'string' && p.run_id) {
+          setActiveRunId(p.run_id)
+          setShowInspector(true)
+          setMobileTab('thread')
+        }
+        if (p.clear_split === true) {
+          setSplitRunId('')
+        } else if (typeof p.split_run_id === 'string' && p.split_run_id) {
+          setSplitRunId(p.split_run_id)
+        }
+        if (p.tab === 'diff' || p.tab === 'inbox' || p.tab === 'terminal') {
+          setRightTab(p.tab)
+          setShowInspector(true)
+          if (p.tab === 'diff' || p.tab === 'inbox') setMobileTab(p.tab)
+        }
+        if (p.open_new_run === true) {
+          const wsTarget = typeof p.workspace_id === 'string' && p.workspace_id ? p.workspace_id : ''
+          setActiveRunId('')
+          setShowInspector(false)
+          if (wsTarget) setComposerWsId(wsTarget)
+          setMobileTab('thread')
+        }
+        if (p.refresh === true || p.run_id || p.split_run_id) {
+          scheduleGlobal('workspaces')
+          scheduleGlobal('runs')
+          scheduleGlobal('approvals')
+        }
+      } else if (ev.type.startsWith('run.') || ev.type === 'diff.updated') {
+        scheduleGlobal('runs')
+      }
+    },
+  })
 
   // Command palette bridge events
   useEffect(() => {
