@@ -134,6 +134,7 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
                 engine=str(body.get("engine") or "praisonai"),
                 model=str(body.get("model") or ""),
                 mode=str(body.get("mode") or "safe"),
+                subagent_mode=str(body.get("subagent_mode") or "background"),
                 use_worktree=bool(body.get("worktree", True)),
                 title=str(body.get("title") or ""),
             )
@@ -152,6 +153,7 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
             {
                 "run": rec.to_dict(),
                 "events": svc.events.history(run_id),
+                "subagents": svc.runner.list_subagents(run_id),
             }
         )
 
@@ -197,6 +199,113 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
         return JSONResponse(res)
+
+    async def list_subagents(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        rec = svc.runner.get_run(run_id)
+        if rec is None:
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+        subs = svc.runner.list_subagents(run_id)
+        return JSONResponse(
+            {
+                "run_id": run_id,
+                "subagent_mode": rec.subagent_mode,
+                "active_subagents": rec.active_subagents,
+                "total_subagents": len(subs),
+                "subagents": subs,
+            }
+        )
+
+    async def spawn_subagent(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        body = await _json_body(request)
+        raw_bg = body.get("background")
+        mode_str = str(body.get("mode") or "").strip().lower()
+        bg: bool | None = (
+            bool(raw_bg)
+            if raw_bg is not None
+            else (True if mode_str == "background" else (False if mode_str == "foreground" else None))
+        )
+        try:
+            sub = await svc.runner.spawn_subagent(
+                run_id,
+                str(body.get("task") or body.get("prompt") or ""),
+                name=str(body.get("name") or "subagent"),
+                background=bg,
+                sender=str(body.get("sender") or "user"),
+            )
+        except KeyError:
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        rec = svc.runner.get_run(run_id)
+        code = 202 if sub.background and sub.status == "running" else 201
+        return JSONResponse(
+            {
+                "subagent": sub.to_dict(include_messages=True),
+                "active_subagents": rec.active_subagents if rec else 0,
+            },
+            status_code=code,
+        )
+
+    async def set_subagent_mode(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        body = await _json_body(request)
+        try:
+            rec = svc.runner.set_subagent_mode(run_id, str(body.get("subagent_mode") or body.get("mode") or ""))
+        except KeyError:
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return JSONResponse(rec.to_dict())
+
+    async def get_subagent(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        sub_id = request.path_params["sub_id"]
+        try:
+            sub = svc.runner.get_subagent(run_id, sub_id)
+        except KeyError:
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+        if sub is None:
+            return JSONResponse({"error": "Sub-agent not found"}, status_code=404)
+        return JSONResponse({"subagent": sub.to_dict(include_messages=True)})
+
+    async def post_subagent_message(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        sub_id = request.path_params["sub_id"]
+        body = await _json_body(request)
+        raw_bg = body.get("background")
+        mode_str = str(body.get("mode") or "").strip().lower()
+        bg: bool | None = (
+            bool(raw_bg)
+            if raw_bg is not None
+            else (True if mode_str == "background" else (False if mode_str == "foreground" else None))
+        )
+        try:
+            sub = await svc.runner.send_subagent_message(
+                run_id,
+                sub_id,
+                str(body.get("text") or body.get("content") or body.get("message") or ""),
+                sender=str(body.get("sender") or "user"),
+                background=bg,
+            )
+        except KeyError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=404)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return JSONResponse(
+            {"subagent": sub.to_dict(include_messages=True)},
+            status_code=202 if sub.status == "running" else 200,
+        )
+
+    async def post_subagent_cancel(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        sub_id = request.path_params["sub_id"]
+        try:
+            sub = await svc.runner.cancel_subagent(run_id, sub_id)
+        except KeyError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=404)
+        return JSONResponse({"subagent": sub.to_dict(include_messages=True)})
 
     async def post_interrupt(request: Request) -> JSONResponse:
         run_id = request.path_params["run_id"]
@@ -414,6 +523,12 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
         Route("/runs/{run_id}/retry", retry_run, methods=["POST"]),
         Route("/runs/{run_id}/message", post_message, methods=["POST"]),
         Route("/runs/{run_id}/steer", post_steer, methods=["POST"]),
+        Route("/runs/{run_id}/subagents", list_subagents, methods=["GET"]),
+        Route("/runs/{run_id}/subagents", spawn_subagent, methods=["POST"]),
+        Route("/runs/{run_id}/subagents/mode", set_subagent_mode, methods=["POST"]),
+        Route("/runs/{run_id}/subagents/{sub_id}", get_subagent, methods=["GET"]),
+        Route("/runs/{run_id}/subagents/{sub_id}/message", post_subagent_message, methods=["POST"]),
+        Route("/runs/{run_id}/subagents/{sub_id}/cancel", post_subagent_cancel, methods=["POST"]),
         Route("/runs/{run_id}/interrupt", post_interrupt, methods=["POST"]),
         Route("/runs/{run_id}/diff", get_run_diff, methods=["GET"]),
         Route("/runs/{run_id}/commit", post_commit, methods=["POST"]),

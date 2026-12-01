@@ -24,6 +24,7 @@ interface NewTaskComposerProps {
     engine: string
     model: string
     mode: 'safe' | 'plan' | 'auto'
+    subagent_mode: 'background' | 'foreground'
     worktree: boolean
   }) => Promise<void>
 }
@@ -72,6 +73,7 @@ export function NewTaskComposer({
   const [workspaceId, setWorkspaceId] = useState(defaultWorkspaceId || workspaces[0]?.id || '')
   const [engine, setEngine] = useState(engines.find((e) => e.available)?.id || 'praisonai')
   const [mode, setMode] = useState<'safe' | 'plan' | 'auto'>('safe')
+  const [subagentMode, setSubagentMode] = useState<'background' | 'foreground'>('background')
   const [worktree, setWorktree] = useState(true)
   const [model, setModel] = useState('')
   const [showAdvanced, setShowAdvanced] = useState(false)
@@ -127,6 +129,7 @@ export function NewTaskComposer({
         engine,
         model: model.trim(),
         mode,
+        subagent_mode: subagentMode,
         worktree,
       })
       setPrompt('')
@@ -277,6 +280,17 @@ export function NewTaskComposer({
                 <option value="safe">Ask before edits</option>
                 <option value="plan">Plan only</option>
                 <option value="auto">Auto-apply</option>
+              </select>
+
+              <select
+                className="ac-ghost-select"
+                aria-label="Sub-agent mode"
+                title="Background (default): sub-agents work asynchronously so you can keep chatting with the main agent"
+                value={subagentMode}
+                onChange={(e) => setSubagentMode(e.target.value as 'background' | 'foreground')}
+              >
+                <option value="background">Sub-agents: Background</option>
+                <option value="foreground">Sub-agents: Foreground</option>
               </select>
 
               <button

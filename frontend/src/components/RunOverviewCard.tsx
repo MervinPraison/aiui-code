@@ -1,17 +1,19 @@
 import { useMemo } from 'react'
-import type { CheckpointItem, DiffSummary, RunEvent, RunRecord } from '../types'
-import { IconClose, IconFileDiff, IconGitBranch, IconInbox, IconTerminal } from './Icons'
+import type { CheckpointItem, DiffSummary, RunEvent, RunRecord, SubagentRecord } from '../types'
+import { IconClose, IconCode, IconFileDiff, IconGitBranch, IconInbox, IconTerminal } from './Icons'
 
 interface RunOverviewCardProps {
   run: RunRecord
   events: RunEvent[]
   diff: DiffSummary | null
   checkpoints: CheckpointItem[]
+  subagents?: SubagentRecord[]
   pendingApprovals: number
   terminalEnabled: boolean
   onOpenDiff: () => void
   onOpenTerminal: () => void
   onOpenInbox: () => void
+  onOpenSubagents?: () => void
   onDismiss: () => void
 }
 
@@ -20,11 +22,13 @@ export function RunOverviewCard({
   events,
   diff,
   checkpoints,
+  subagents = [],
   pendingApprovals,
   terminalEnabled,
   onOpenDiff,
   onOpenTerminal,
   onOpenInbox,
+  onOpenSubagents,
   onDismiss,
 }: RunOverviewCardProps) {
   const turns = useMemo(() => {
@@ -106,6 +110,21 @@ export function RunOverviewCard({
           <span>Review changes</span>
           {fileCount > 0 && <span className="ac-overview-count">{fileCount}</span>}
         </button>
+        {onOpenSubagents && (
+          <button
+            type="button"
+            className={`ac-overview-action ${subagents.some((s) => s.status === 'running') ? 'is-attention' : ''}`}
+            onClick={onOpenSubagents}
+          >
+            <IconCode size={13} className="ac-overview-ico" />
+            <span>
+              {subagents.filter((s) => s.status === 'running').length > 0
+                ? `${subagents.filter((s) => s.status === 'running').length} agents working`
+                : 'Sub-agents'}
+            </span>
+            {subagents.length > 0 && <span className="ac-overview-count">{subagents.length}</span>}
+          </button>
+        )}
         {terminalEnabled && (
           <button type="button" className="ac-overview-action" onClick={onOpenTerminal}>
             <IconTerminal size={13} className="ac-overview-ico" />

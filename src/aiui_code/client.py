@@ -137,6 +137,7 @@ class CodeClient:
         engine: str = "praisonai",
         model: str = "",
         mode: str = "safe",
+        subagent_mode: str = "background",
         worktree: bool = True,
         title: str = "",
     ) -> dict[str, Any]:
@@ -149,6 +150,7 @@ class CodeClient:
                 "engine": engine,
                 "model": model,
                 "mode": mode,
+                "subagent_mode": subagent_mode,
                 "worktree": worktree,
                 "title": title,
             },
@@ -187,6 +189,62 @@ class CodeClient:
 
     def interrupt(self, run_id: str) -> dict[str, Any]:
         return self._request("POST", f"/runs/{urllib.parse.quote(run_id, safe='')}/interrupt", body={})
+
+    # --- Sub-agents ---
+    def list_subagents(self, run_id: str) -> dict[str, Any]:
+        return self._request("GET", f"/runs/{urllib.parse.quote(run_id, safe='')}/subagents")
+
+    def spawn_subagent(
+        self,
+        run_id: str,
+        task: str,
+        *,
+        name: str = "subagent",
+        background: bool | None = None,
+        sender: str = "cli",
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {"task": task, "name": name, "sender": sender}
+        if background is not None:
+            body["background"] = background
+        return self._request("POST", f"/runs/{urllib.parse.quote(run_id, safe='')}/subagents", body=body)
+
+    def set_subagent_mode(self, run_id: str, subagent_mode: str) -> dict[str, Any]:
+        return self._request(
+            "POST",
+            f"/runs/{urllib.parse.quote(run_id, safe='')}/subagents/mode",
+            body={"subagent_mode": subagent_mode},
+        )
+
+    def get_subagent(self, run_id: str, sub_id: str) -> dict[str, Any]:
+        return self._request(
+            "GET",
+            f"/runs/{urllib.parse.quote(run_id, safe='')}/subagents/{urllib.parse.quote(sub_id, safe='')}",
+        )
+
+    def send_subagent_message(
+        self,
+        run_id: str,
+        sub_id: str,
+        text: str,
+        *,
+        sender: str = "cli",
+        background: bool | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {"text": text, "sender": sender}
+        if background is not None:
+            body["background"] = background
+        return self._request(
+            "POST",
+            f"/runs/{urllib.parse.quote(run_id, safe='')}/subagents/{urllib.parse.quote(sub_id, safe='')}/message",
+            body=body,
+        )
+
+    def cancel_subagent(self, run_id: str, sub_id: str) -> dict[str, Any]:
+        return self._request(
+            "POST",
+            f"/runs/{urllib.parse.quote(run_id, safe='')}/subagents/{urllib.parse.quote(sub_id, safe='')}/cancel",
+            body={},
+        )
 
     # --- Diff, Git & OpenShip ---
     def diff(self, run_id: str) -> dict[str, Any]:

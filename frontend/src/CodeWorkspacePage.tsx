@@ -10,7 +10,7 @@ import { TerminalPane } from './components/TerminalPane'
 import { WorkspaceSidebar } from './components/WorkspaceSidebar'
 import { DiffReviewPane } from './diff/DiffReviewPane'
 import { usePluginSocket } from './hooks/usePluginSocket'
-import type { CheckpointItem, DiffSummary, PendingApproval, RunEvent, RunRecord } from './types'
+import type { CheckpointItem, DiffSummary, PendingApproval, RunEvent, RunRecord, SubagentRecord } from './types'
 
 type RightTab = 'diff' | 'inbox' | 'terminal'
 type MobileTab = 'runs' | 'thread' | 'diff' | 'inbox'
@@ -18,6 +18,7 @@ type MobileTab = 'runs' | 'thread' | 'diff' | 'inbox'
 function useRunStream(runId: string) {
   const [run, setRun] = useState<RunRecord | null>(null)
   const [events, setEvents] = useState<RunEvent[]>([])
+  const [subagents, setSubagents] = useState<SubagentRecord[]>([])
   const [diff, setDiff] = useState<DiffSummary | null>(null)
   const [checkpoints, setCheckpoints] = useState<CheckpointItem[]>([])
 
@@ -31,6 +32,7 @@ function useRunStream(runId: string) {
       ])
       setRun(detail.run)
       setEvents(detail.events)
+      setSubagents(detail.subagents ?? [])
       setDiff(diffRes)
       setCheckpoints(cpRes.checkpoints)
     } catch {
@@ -51,6 +53,7 @@ function useRunStream(runId: string) {
     if (!runId) {
       setRun(null)
       setEvents([])
+      setSubagents([])
       setDiff(null)
       setCheckpoints([])
       return
@@ -75,14 +78,15 @@ function useRunStream(runId: string) {
         ev.type === 'run.failed' ||
         ev.type === 'run.interrupted' ||
         ev.type === 'run.retried' ||
-        ev.type === 'diff.updated'
+        ev.type === 'diff.updated' ||
+        ev.type.startsWith('subagent.')
       ) {
         scheduleRefresh()
       }
     },
   })
 
-  return { run, events, diff, checkpoints, refresh }
+  return { run, events, subagents, diff, checkpoints, refresh }
 }
 
 export function CodeWorkspacePage() {
@@ -186,7 +190,7 @@ export function CodeWorkspacePage() {
           scheduleGlobal('runs')
           scheduleGlobal('approvals')
         }
-      } else if (ev.type.startsWith('run.') || ev.type === 'diff.updated') {
+      } else if (ev.type.startsWith('run.') || ev.type.startsWith('subagent.') || ev.type === 'diff.updated') {
         scheduleGlobal('runs')
       }
     },
@@ -242,6 +246,7 @@ export function CodeWorkspacePage() {
     engine: string
     model: string
     mode: 'safe' | 'plan' | 'auto'
+    subagent_mode?: 'background' | 'foreground'
     worktree: boolean
   }) => {
     const created = await codeApi.createRun(payload)
@@ -339,6 +344,7 @@ export function CodeWorkspacePage() {
           <RunThread
             run={primary.run}
             events={primary.events}
+            subagents={primary.subagents}
             diff={primary.diff}
             checkpoints={primary.checkpoints}
             pendingApprovals={pendingCount}
@@ -421,6 +427,7 @@ export function CodeWorkspacePage() {
             <RunThread
               run={secondary.run}
               events={secondary.events}
+              subagents={secondary.subagents}
               checkpoints={secondary.checkpoints}
               onRefresh={() => {
                 void secondary.refresh()

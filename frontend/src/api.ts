@@ -7,6 +7,7 @@ import type {
   PendingApproval,
   RunEvent,
   RunRecord,
+  SubagentRecord,
   WorkspaceRecord,
 } from './types'
 
@@ -49,7 +50,10 @@ export const codeApi = {
   },
 
   getRun: (runId: string, signal?: AbortSignal) =>
-    fetchJson<{ run: RunRecord; events: RunEvent[] }>(`${BASE}/runs/${encodeURIComponent(runId)}`, { signal }),
+    fetchJson<{ run: RunRecord; events: RunEvent[]; subagents?: SubagentRecord[] }>(
+      `${BASE}/runs/${encodeURIComponent(runId)}`,
+      { signal },
+    ),
 
   deleteRun: (runId: string) =>
     fetchJson<{ deleted: boolean; id: string }>(`${BASE}/runs/${encodeURIComponent(runId)}`, { method: 'DELETE' }),
@@ -63,9 +67,49 @@ export const codeApi = {
     engine: string
     model?: string
     mode: 'safe' | 'plan' | 'auto'
+    subagent_mode?: 'background' | 'foreground'
     worktree: boolean
     title?: string
   }) => fetchJson<RunRecord>(`${BASE}/runs`, { method: 'POST', body: payload }),
+
+  listSubagents: (runId: string, signal?: AbortSignal) =>
+    fetchJson<{
+      run_id: string
+      subagent_mode: 'background' | 'foreground'
+      active_subagents: number
+      total_subagents: number
+      subagents: SubagentRecord[]
+    }>(`${BASE}/runs/${encodeURIComponent(runId)}/subagents`, { signal }),
+
+  spawnSubagent: (
+    runId: string,
+    payload: { task: string; name?: string; background?: boolean; mode?: 'background' | 'foreground' },
+  ) =>
+    fetchJson<{ subagent: SubagentRecord; active_subagents: number }>(
+      `${BASE}/runs/${encodeURIComponent(runId)}/subagents`,
+      { method: 'POST', body: payload },
+    ),
+
+  setSubagentMode: (runId: string, subagent_mode: 'background' | 'foreground') =>
+    fetchJson<RunRecord>(`${BASE}/runs/${encodeURIComponent(runId)}/subagents/mode`, {
+      method: 'POST',
+      body: { subagent_mode },
+    }),
+
+  sendSubagentMessage: (runId: string, subId: string, text: string, background?: boolean) =>
+    fetchJson<{ subagent: SubagentRecord }>(
+      `${BASE}/runs/${encodeURIComponent(runId)}/subagents/${encodeURIComponent(subId)}/message`,
+      {
+        method: 'POST',
+        body: background === undefined ? { text } : { text, background },
+      },
+    ),
+
+  cancelSubagent: (runId: string, subId: string) =>
+    fetchJson<{ subagent: SubagentRecord }>(
+      `${BASE}/runs/${encodeURIComponent(runId)}/subagents/${encodeURIComponent(subId)}/cancel`,
+      { method: 'POST', body: {} },
+    ),
 
   sendMessage: (runId: string, text: string, lineComments: LineComment[] = [], mode?: 'safe' | 'plan' | 'auto') =>
     fetchJson<RunRecord>(`${BASE}/runs/${encodeURIComponent(runId)}/message`, {

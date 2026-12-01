@@ -285,6 +285,48 @@ MCP_TOOLS: list[dict[str, Any]] = [
         ),
     },
     {
+        "name": "code_list_subagents",
+        "description": "List sub-agents and live working counts for a coding run.",
+        "inputSchema": _obj_schema({"run_id": {"type": "string", "description": "Parent run ID."}}, required=["run_id"]),
+    },
+    {
+        "name": "code_spawn_subagent",
+        "description": "Spawn a sub-agent inside a coding run (runs in background by default so the main agent stays unblocked; set background=false for foreground).",
+        "inputSchema": _obj_schema(
+            {
+                "run_id": {"type": "string", "description": "Parent run ID."},
+                "task": {"type": "string", "description": "Task instructions for the sub-agent."},
+                "name": {"type": "string", "description": "Sub-agent role/name (e.g. 'researcher', 'reviewer')."},
+                "background": {"type": "boolean", "description": "Run in background (default true) or foreground (false)."},
+            },
+            required=["run_id", "task"],
+        ),
+    },
+    {
+        "name": "code_send_subagent_message",
+        "description": "Send a follow-up message or instruction directly to an existing sub-agent.",
+        "inputSchema": _obj_schema(
+            {
+                "run_id": {"type": "string", "description": "Parent run ID."},
+                "subagent_id": {"type": "string", "description": "Sub-agent ID."},
+                "text": {"type": "string", "description": "Message text."},
+                "background": {"type": "boolean", "description": "Run in background or foreground."},
+            },
+            required=["run_id", "subagent_id", "text"],
+        ),
+    },
+    {
+        "name": "code_cancel_subagent",
+        "description": "Cancel a running background sub-agent.",
+        "inputSchema": _obj_schema(
+            {
+                "run_id": {"type": "string", "description": "Parent run ID."},
+                "subagent_id": {"type": "string", "description": "Sub-agent ID."},
+            },
+            required=["run_id", "subagent_id"],
+        ),
+    },
+    {
         "name": "code_ui_control",
         "description": "Live-control the connected browser dashboard: focus a run, open 2-pane split view, switch right tab (diff/inbox/terminal), open New Run modal, or refresh.",
         "inputSchema": _obj_schema(
@@ -564,6 +606,26 @@ def _dispatch_client_tool(client: CodeClient, name: str, args: dict[str, Any]) -
             scope=str(args.get("scope") or "once"),
             feedback=str(args.get("feedback") or ""),
         )
+    if name == "code_list_subagents":
+        return client.list_subagents(str(args["run_id"]))
+    if name == "code_spawn_subagent":
+        return client.spawn_subagent(
+            str(args["run_id"]),
+            str(args["task"]),
+            name=str(args.get("name") or "subagent"),
+            background=args.get("background") if "background" in args else None,
+            sender="mcp",
+        )
+    if name == "code_send_subagent_message":
+        return client.send_subagent_message(
+            str(args["run_id"]),
+            str(args["subagent_id"]),
+            str(args["text"]),
+            sender="mcp",
+            background=args.get("background") if "background" in args else None,
+        )
+    if name == "code_cancel_subagent":
+        return client.cancel_subagent(str(args["run_id"]), str(args["subagent_id"]))
     if name == "code_ui_control":
         return client.ui_control(
             run_id=args.get("run_id"),
@@ -749,6 +811,34 @@ async def _dispatch_service_tool(svc: Any, name: str, args: dict[str, Any]) -> A
             project_dir=ws.path if ws else None,
         )
         return resolved.to_dict()
+    if name == "code_list_subagents":
+        run_id = str(args["run_id"])
+        rec = svc.runner.get_run(run_id)
+        if rec is None:
+            raise KeyError(f"Run not found: {run_id!r}")
+        subs = svc.runner.list_subagents(run_id)
+        return {"run_id": run_id, "subagent_mode": rec.subagent_mode, "active_subagents": rec.active_subagents, "total_subagents": len(subs), "subagents": subs}
+    if name == "code_spawn_subagent":
+        sub = await svc.runner.spawn_subagent(
+            str(args["run_id"]),
+            str(args["task"]),
+            name=str(args.get("name") or "subagent"),
+            background=args.get("background") if "background" in args else None,
+            sender="mcp",
+        )
+        return {"subagent": sub.to_dict(include_messages=True)}
+    if name == "code_send_subagent_message":
+        sub = await svc.runner.send_subagent_message(
+            str(args["run_id"]),
+            str(args["subagent_id"]),
+            str(args["text"]),
+            sender="mcp",
+            background=args.get("background") if "background" in args else None,
+        )
+        return {"subagent": sub.to_dict(include_messages=True)}
+    if name == "code_cancel_subagent":
+        sub = await svc.runner.cancel_subagent(str(args["run_id"]), str(args["subagent_id"]))
+        return {"subagent": sub.to_dict(include_messages=True)}
     if name == "code_ui_control":
         clean = validate_ui_control_payload(args)
         ev = svc.events.publish("_ui", "ui.control", clean)

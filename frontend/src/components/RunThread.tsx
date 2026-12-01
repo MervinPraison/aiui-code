@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Markdown, notify } from '@aiui/sdk'
 import { codeApi } from '../api'
-import type { CheckpointItem, DiffSummary, RunEvent, RunRecord } from '../types'
+import type { CheckpointItem, DiffSummary, RunEvent, RunRecord, SubagentRecord } from '../types'
 import {
   IconArrowUp,
   IconCode,
@@ -13,10 +13,12 @@ import {
   IconStop,
 } from './Icons'
 import { RunOverviewCard } from './RunOverviewCard'
+import { SubagentsPanel } from './SubagentsPanel'
 
 interface RunThreadProps {
   run: RunRecord
   events: RunEvent[]
+  subagents?: SubagentRecord[]
   diff?: DiffSummary | null
   checkpoints: CheckpointItem[]
   pendingApprovals?: number
@@ -66,6 +68,7 @@ function summarizeToolEvent(ev: RunEvent): { title: string; badge: string } {
 export function RunThread({
   run,
   events,
+  subagents = [],
   diff = null,
   checkpoints,
   pendingApprovals = 0,
@@ -82,7 +85,10 @@ export function RunThread({
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [overviewDismissed, setOverviewDismissed] = useState(false)
+  const [subPanelOpen, setSubPanelOpen] = useState(false)
   const endRef = useRef<HTMLDivElement | null>(null)
+  const activeSubagents = useMemo(() => subagents.filter((s) => s.status === 'running').length, [subagents])
+  const showSubPanel = subPanelOpen || activeSubagents > 0
 
   const streamingText = useMemo(() => {
     let lastCompletedIdx = -1
@@ -202,6 +208,25 @@ export function RunThread({
           <h3 className="ac-crumb-title">{run.title}</h3>
         </div>
         <div className="ac-canvas-bar-right">
+          <button
+            type="button"
+            className={`ac-bar-btn ${activeSubagents > 0 ? 'is-working' : showSubPanel ? 'is-active' : ''}`}
+            data-testid="subagents-toggle-btn"
+            title="View or spawn background/foreground sub-agents"
+            onClick={() => setSubPanelOpen((v) => !v)}
+          >
+            <span
+              className={`ac-dot ${activeSubagents > 0 ? 'ac-dot-running' : 'ac-dot-completed'}`}
+              aria-hidden="true"
+            />
+            <span>
+              {activeSubagents > 0
+                ? `${activeSubagents} ${activeSubagents === 1 ? 'agent' : 'agents'} working`
+                : subagents.length > 0
+                  ? `Sub-agents (${subagents.length})`
+                  : 'Sub-agents'}
+            </span>
+          </button>
           {(run.status === 'failed' || run.status === 'interrupted') && (
             <button
               type="button"
@@ -261,6 +286,9 @@ export function RunThread({
             <span className="ac-sub-tag">{run.engine}</span>
             {run.branch && <span className="ac-sub-tag ac-mono">{run.branch.replace(/^praisonai\//, '')}</span>}
             <span className="ac-sub-tag">{MODE_LABELS[run.mode] ?? run.mode}</span>
+            <span className="ac-sub-tag">
+              Sub-agents: {run.subagent_mode === 'foreground' ? 'Foreground' : 'Background'}
+            </span>
             {run.is_worktree && <span className="ac-sub-tag">Isolated worktree</span>}
             {checkpoints.length > 0 && (
               <span className="ac-sub-snapshots" aria-label="Checkpoints">
@@ -313,6 +341,29 @@ export function RunThread({
                   </summary>
                   <pre className="ac-pre ac-step-json">{JSON.stringify(ev.payload, null, 2)}</pre>
                 </details>
+              )
+            }
+            if (ev.type === 'subagent.started' || ev.type === 'subagent.completed' || ev.type === 'subagent.failed') {
+              const s = (ev.payload.subagent ?? {}) as Record<string, unknown>
+              const sname = String(s.name || 'sub-agent')
+              const smode = String(s.mode || 'background')
+              const stask = String(s.task || '')
+              const label =
+                ev.type === 'subagent.started'
+                  ? `Started ${smode} sub-agent "${sname}": ${stask}`
+                  : ev.type === 'subagent.completed'
+                    ? `Sub-agent "${sname}" finished`
+                    : `Sub-agent "${sname}" failed: ${String(ev.payload.error || s.error || 'error')}`
+              return (
+                <button
+                  key={ev.seq}
+                  type="button"
+                  className="ac-step-inline ac-step-clickable"
+                  onClick={() => setSubPanelOpen(true)}
+                >
+                  <span className="ac-step-tag">Sub-agent</span>
+                  <span>{label}</span>
+                </button>
               )
             }
             if (ev.type === 'run.steered') {
@@ -379,15 +430,26 @@ export function RunThread({
           events={events}
           diff={diff}
           checkpoints={checkpoints}
+          subagents={subagents}
           pendingApprovals={pendingApprovals}
           terminalEnabled={terminalEnabled}
           onOpenDiff={onOpenDiff}
           onOpenTerminal={onOpenTerminal ?? onOpenDiff}
           onOpenInbox={onOpenInbox ?? onOpenDiff}
+          onOpenSubagents={() => setSubPanelOpen(true)}
           onDismiss={() => setOverviewDismissed(true)}
         />
       )}
       </div>
+
+      {showSubPanel && (
+        <SubagentsPanel
+          run={run}
+          subagents={subagents}
+          onRefresh={onRefresh}
+          onClose={() => setSubPanelOpen(false)}
+        />
+      )}
 
       <div className="ac-thread-composer-wrap">
         <form className="ac-thread-composer" onSubmit={(e) => void handleSubmit(e)}>

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "aiui-code"
-version = "0.3.4"
+version = "0.3.5"
 description = "Multi-agent coding workspace Web UI plugin for PraisonAIUI (aiui)"
 readme = "README.md"
 license = { text = "MIT" }

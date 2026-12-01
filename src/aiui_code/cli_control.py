@@ -462,6 +462,85 @@ def attach_control_commands(cli: typer.Typer) -> None:
         data = _run_or_exit(lambda: client.openship_draft_pr(run_id, title=title, body=body))
         _emit(data, as_json, json.dumps(data, indent=2))
 
+    # --- Sub-agents ---
+    sub_app = typer.Typer(help="Spawn, inspect, message, and cancel background/foreground sub-agents.", add_completion=False)
+    cli.add_typer(sub_app, name="subagents")
+
+    @sub_app.command("list")
+    def sub_list(
+        run_id: str = typer.Argument(..., help="Parent Run ID."),
+        url: Optional[str] = url_opt,
+        token: Optional[str] = token_opt,
+        as_json: bool = json_opt,
+    ) -> None:
+        """List sub-agents and live working count for a run."""
+        client = _make_client(url, token)
+        data = _run_or_exit(lambda: client.list_subagents(run_id))
+        subs = data.get("subagents", [])
+        lines = [f"mode={data.get('subagent_mode')}  active={data.get('active_subagents', 0)}/{len(subs)}"]
+        for s in subs:
+            lines.append(f"  {s['id']}  [{s['status']}] ({s['mode']})  {s['name']}: {s['task'][:60]}")
+        _emit(data, as_json, "\n".join(lines))
+
+    @sub_app.command("spawn")
+    def sub_spawn(
+        run_id: str = typer.Argument(..., help="Parent Run ID."),
+        task: str = typer.Argument(..., help="Task for the sub-agent."),
+        name: str = typer.Option("subagent", "--name", "-n", help="Sub-agent role/name."),
+        background: Optional[bool] = typer.Option(None, "--background/--foreground", help="Override background (default) or foreground mode."),
+        url: Optional[str] = url_opt,
+        token: Optional[str] = token_opt,
+        as_json: bool = json_opt,
+    ) -> None:
+        """Spawn a sub-agent inside an existing run (background by default)."""
+        client = _make_client(url, token)
+        data = _run_or_exit(lambda: client.spawn_subagent(run_id, task, name=name, background=background))
+        sub = data.get("subagent", {})
+        _emit(data, as_json, f"Spawned sub-agent {sub.get('id')} ({sub.get('name')}, {sub.get('mode')}, status={sub.get('status')})")
+
+    @sub_app.command("send")
+    def sub_send(
+        run_id: str = typer.Argument(..., help="Parent Run ID."),
+        sub_id: str = typer.Argument(..., help="Sub-agent ID."),
+        message: str = typer.Argument(..., help="Follow-up message or instruction."),
+        background: Optional[bool] = typer.Option(None, "--background/--foreground", help="Run in background or foreground."),
+        url: Optional[str] = url_opt,
+        token: Optional[str] = token_opt,
+        as_json: bool = json_opt,
+    ) -> None:
+        """Send a direct follow-up message to a sub-agent."""
+        client = _make_client(url, token)
+        data = _run_or_exit(lambda: client.send_subagent_message(run_id, sub_id, message, background=background))
+        sub = data.get("subagent", {})
+        _emit(data, as_json, f"Sent message to {sub.get('id')} (status={sub.get('status')})")
+
+    @sub_app.command("cancel")
+    def sub_cancel(
+        run_id: str = typer.Argument(..., help="Parent Run ID."),
+        sub_id: str = typer.Argument(..., help="Sub-agent ID."),
+        url: Optional[str] = url_opt,
+        token: Optional[str] = token_opt,
+        as_json: bool = json_opt,
+    ) -> None:
+        """Cancel a running background sub-agent."""
+        client = _make_client(url, token)
+        data = _run_or_exit(lambda: client.cancel_subagent(run_id, sub_id))
+        sub = data.get("subagent", {})
+        _emit(data, as_json, f"Sub-agent {sub.get('id')} status={sub.get('status')}")
+
+    @sub_app.command("mode")
+    def sub_mode(
+        run_id: str = typer.Argument(..., help="Parent Run ID."),
+        mode: str = typer.Argument(..., help="Sub-agent mode: background or foreground."),
+        url: Optional[str] = url_opt,
+        token: Optional[str] = token_opt,
+        as_json: bool = json_opt,
+    ) -> None:
+        """Switch a run's sub-agent execution mode between background (default) and foreground."""
+        client = _make_client(url, token)
+        data = _run_or_exit(lambda: client.set_subagent_mode(run_id, mode))
+        _emit(data, as_json, f"Set {run_id} subagent_mode={data.get('subagent_mode')}")
+
     # --- Checkpoints ---
     cp_app = typer.Typer(help="List and restore file-level checkpoints.", add_completion=False)
     cli.add_typer(cp_app, name="checkpoints")

@@ -20,6 +20,30 @@ from aiui_code.worktrees import WorktreeService
 
 
 @dataclass
+class SubagentRecord:
+    id: str
+    run_id: str
+    name: str
+    task: str
+    mode: str
+    background: bool
+    status: str
+    created_at: str
+    updated_at: str
+    completed_at: str = ""
+    output: str = ""
+    error: str = ""
+    messages: list[dict[str, Any]] = field(default_factory=list)
+
+    def to_dict(self, *, include_messages: bool = True) -> dict[str, Any]:
+        d = asdict(self)
+        d["message_count"] = len(self.messages)
+        if not include_messages:
+            d.pop("messages", None)
+        return d
+
+
+@dataclass
 class RunRecord:
     id: str
     workspace_id: str
@@ -41,6 +65,9 @@ class RunRecord:
     changed_files: int = 0
     session_id: str = ""
     error: str = ""
+    subagent_mode: str = "background"
+    active_subagents: int = 0
+    total_subagents: int = 0
     steering_queue: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -155,6 +182,9 @@ class LocalCodeRunner:
         self._runs: dict[str, RunRecord] = {}
         self._tasks: dict[str, asyncio.Task[Any]] = {}
         self._cancel_flags: dict[str, asyncio.Event] = {}
+        self._subagents: dict[str, dict[str, SubagentRecord]] = {}
+        self._subagent_tasks: dict[str, asyncio.Task[Any]] = {}
+        self._subagent_locks: dict[str, asyncio.Lock] = {}
         self._chdir_lock = asyncio.Lock()
 
     def list_runs(self, *, workspace_id: str | None = None) -> list[dict[str, Any]]:
@@ -175,6 +205,7 @@ class LocalCodeRunner:
         engine: str = "praisonai",
         model: str = "",
         mode: str = "safe",
+        subagent_mode: str = "background",
         use_worktree: bool = True,
         title: str = "",
     ) -> RunRecord:
@@ -186,6 +217,9 @@ class LocalCodeRunner:
             raise ValueError("Prompt must not be empty")
         if mode not in {"safe", "plan", "auto"}:
             raise ValueError(f"Unsupported mode: {mode!r}")
+        clean_sub_mode = (subagent_mode or "background").strip().lower()
+        if clean_sub_mode not in {"background", "foreground"}:
+            raise ValueError(f"Unsupported subagent_mode: {subagent_mode!r}")
 
         run_id = f"run_{uuid.uuid4().hex[:10]}"
         wt_slug = _prompt_slug(clean_prompt, run_id)
@@ -217,8 +251,10 @@ class LocalCodeRunner:
             created_at=now,
             updated_at=now,
             session_id=f"sess_{run_id[-8:]}",
+            subagent_mode=clean_sub_mode,
         )
         self._runs[run_id] = rec
+        self._subagents[run_id] = {}
         self._cancel_flags[run_id] = asyncio.Event()
 
         self.events.publish(run_id, "run.started", rec.to_dict())
@@ -306,8 +342,273 @@ class LocalCodeRunner:
         if task is not None and not task.done():
             task.cancel()
         self._runs.pop(run_id, None)
+        for sub_id in list(self._subagents.pop(run_id, {})):
+            st = self._subagent_tasks.pop(sub_id, None)
+            if st is not None and not st.done():
+                st.cancel()
         self.events.publish("_ui", "run.deleted", {"id": run_id})
         return True
+
+    def _sync_subagent_counts(self, rec: RunRecord) -> None:
+        subs = self._subagents.get(rec.id, {})
+        rec.total_subagents = len(subs)
+        rec.active_subagents = sum(1 for s in subs.values() if s.status == "running")
+        rec.updated_at = datetime.now(timezone.utc).isoformat()
+
+    def list_subagents(self, run_id: str) -> list[dict[str, Any]]:
+        if run_id not in self._runs:
+            raise KeyError(f"Unknown run: {run_id!r}")
+        items = list(self._subagents.get(run_id, {}).values())
+        items.sort(key=lambda s: s.created_at)
+        return [s.to_dict(include_messages=True) for s in items]
+
+    def get_subagent(self, run_id: str, sub_id: str) -> SubagentRecord | None:
+        if run_id not in self._runs:
+            raise KeyError(f"Unknown run: {run_id!r}")
+        return self._subagents.get(run_id, {}).get(sub_id)
+
+    def set_subagent_mode(self, run_id: str, subagent_mode: str) -> RunRecord:
+        rec = self._runs.get(run_id)
+        if rec is None:
+            raise KeyError(f"Unknown run: {run_id!r}")
+        clean = (subagent_mode or "").strip().lower()
+        if clean not in {"background", "foreground"}:
+            raise ValueError(f"Unsupported subagent_mode: {subagent_mode!r}")
+        rec.subagent_mode = clean
+        rec.updated_at = datetime.now(timezone.utc).isoformat()
+        self.events.publish(run_id, "subagent.mode_changed", {"subagent_mode": clean})
+        return rec
+
+    async def spawn_subagent(
+        self,
+        run_id: str,
+        task: str,
+        *,
+        name: str = "subagent",
+        background: bool | None = None,
+        sender: str = "main",
+    ) -> SubagentRecord:
+        rec = self._runs.get(run_id)
+        if rec is None:
+            raise KeyError(f"Unknown run: {run_id!r}")
+        clean_task = (task or "").strip()
+        if not clean_task:
+            raise ValueError("Sub-agent task must not be empty")
+        use_bg = (rec.subagent_mode == "background") if background is None else bool(background)
+        sub_id = f"sub_{uuid.uuid4().hex[:8]}"
+        now = datetime.now(timezone.utc).isoformat()
+        sub = SubagentRecord(
+            id=sub_id,
+            run_id=run_id,
+            name=(name or "subagent").strip()[:40] or "subagent",
+            task=clean_task,
+            mode="background" if use_bg else "foreground",
+            background=use_bg,
+            status="running",
+            created_at=now,
+            updated_at=now,
+            messages=[{"role": "user", "content": clean_task, "sender": sender, "timestamp": now}],
+        )
+        self._subagents.setdefault(run_id, {})[sub_id] = sub
+        self._sync_subagent_counts(rec)
+        self.events.publish(
+            run_id,
+            "subagent.started",
+            {
+                "subagent": sub.to_dict(include_messages=True),
+                "active_subagents": rec.active_subagents,
+                "total_subagents": rec.total_subagents,
+            },
+        )
+        if use_bg:
+            t = asyncio.create_task(self._execute_subagent_turn(rec, sub, clean_task), name=f"aiui-sub-{sub_id}")
+            self._subagent_tasks[sub_id] = t
+            t.add_done_callback(lambda _f, sid=sub_id: self._subagent_tasks.pop(sid, None))
+            return sub
+        await self._execute_subagent_turn(rec, sub, clean_task)
+        return sub
+
+    async def send_subagent_message(
+        self,
+        run_id: str,
+        sub_id: str,
+        text: str,
+        *,
+        sender: str = "user",
+        background: bool | None = None,
+    ) -> SubagentRecord:
+        rec = self._runs.get(run_id)
+        if rec is None:
+            raise KeyError(f"Unknown run: {run_id!r}")
+        sub = self._subagents.get(run_id, {}).get(sub_id)
+        if sub is None:
+            raise KeyError(f"Unknown subagent: {sub_id!r}")
+        clean = (text or "").strip()
+        if not clean:
+            raise ValueError("Sub-agent message must not be empty")
+        now = datetime.now(timezone.utc).isoformat()
+        sub.messages.append({"role": "user", "content": clean, "sender": sender, "timestamp": now})
+        sub.status = "running"
+        sub.error = ""
+        sub.updated_at = now
+        self._sync_subagent_counts(rec)
+        self.events.publish(
+            run_id,
+            "subagent.message",
+            {
+                "subagent_id": sub_id,
+                "name": sub.name,
+                "sender": sender,
+                "text": clean,
+                "active_subagents": rec.active_subagents,
+                "total_subagents": rec.total_subagents,
+            },
+        )
+        use_bg = sub.background if background is None else bool(background)
+        if use_bg:
+            t = asyncio.create_task(self._execute_subagent_turn(rec, sub, clean), name=f"aiui-sub-{sub_id}-msg")
+            self._subagent_tasks[sub_id] = t
+            t.add_done_callback(lambda _f, sid=sub_id: self._subagent_tasks.pop(sid, None))
+            return sub
+        await self._execute_subagent_turn(rec, sub, clean)
+        return sub
+
+    async def cancel_subagent(self, run_id: str, sub_id: str) -> SubagentRecord:
+        rec = self._runs.get(run_id)
+        if rec is None:
+            raise KeyError(f"Unknown run: {run_id!r}")
+        sub = self._subagents.get(run_id, {}).get(sub_id)
+        if sub is None:
+            raise KeyError(f"Unknown subagent: {sub_id!r}")
+        t = self._subagent_tasks.pop(sub_id, None)
+        if t is not None and not t.done():
+            t.cancel()
+        if sub.status == "running":
+            now = datetime.now(timezone.utc).isoformat()
+            sub.status = "cancelled"
+            sub.updated_at = now
+            sub.completed_at = now
+            self._sync_subagent_counts(rec)
+            self.events.publish(
+                run_id,
+                "subagent.cancelled",
+                {
+                    "subagent": sub.to_dict(include_messages=True),
+                    "active_subagents": rec.active_subagents,
+                    "total_subagents": rec.total_subagents,
+                },
+            )
+        return sub
+
+    async def _execute_subagent_turn(self, rec: RunRecord, sub: SubagentRecord, prompt: str) -> None:
+        lock = self._subagent_locks.setdefault(sub.id, asyncio.Lock())
+        loop = asyncio.get_running_loop()
+        approval_backend = WebApprovalBackend(
+            self.approvals,
+            run_id=rec.id,
+            workspace_id=rec.workspace_id,
+            project_dir=rec.workspace_path,
+            loop=loop,
+        )
+        async with lock:
+            sub.status = "running"
+            sub.error = ""
+            sub.updated_at = datetime.now(timezone.utc).isoformat()
+            self._sync_subagent_counts(rec)
+            try:
+                if rec.engine == "mock":
+                    delay = 0.05 if not sub.background else 0.25
+                    if "[SLOW]" in prompt:
+                        delay = 1.5
+                    await asyncio.sleep(delay)
+                    reply = f"[subagent:{sub.name}] Completed in `{rec.workspace_name}`: {prompt}"
+                else:
+                    tools = self._build_workspace_tools(rec, approval_backend, include_subagent_tools=False)
+                    prior = [
+                        f"{m['role']}: {m['content']}"
+                        for m in sub.messages[:-1][-6:]
+                        if m.get("content")
+                    ]
+                    full_prompt = (
+                        f"Previous conversation:\n{chr(10).join(prior)}\n\nLatest instruction:\n{prompt}"
+                        if prior
+                        else prompt
+                    )
+
+                    def _invoke_sub() -> str:
+                        from praisonaiagents import Agent
+
+                        instructions = (
+                            f"You are sub-agent '{sub.name}' assisting the main PraisonAI Code agent inside {rec.cwd}. "
+                            f"Branch: {rec.branch or 'default'}. Mode: {rec.mode}. "
+                            "Focus strictly on your delegated task using the workspace tools and return a concise, verified result."
+                        )
+                        kwargs: dict[str, Any] = {
+                            "name": f"{rec.id}-{sub.name}",
+                            "role": sub.name,
+                            "goal": f"Complete delegated task accurately: {sub.task[:120]}",
+                            "instructions": instructions,
+                            "tools": tools,
+                            "output": "silent",
+                        }
+                        if rec.model:
+                            kwargs["llm"] = rec.model
+                        agent = Agent(**kwargs)
+                        return str(agent.start(full_prompt) or "")
+
+                    reply = await asyncio.to_thread(_invoke_sub)
+
+                now = datetime.now(timezone.utc).isoformat()
+                sub.output = reply
+                sub.messages.append({"role": "assistant", "content": reply, "sender": sub.name, "timestamp": now})
+                sub.status = "completed"
+                sub.updated_at = now
+                sub.completed_at = now
+                self._sync_subagent_counts(rec)
+                await self._refresh_diff(rec)
+                self.events.publish(
+                    rec.id,
+                    "subagent.completed",
+                    {
+                        "subagent": sub.to_dict(include_messages=True),
+                        "active_subagents": rec.active_subagents,
+                        "total_subagents": rec.total_subagents,
+                    },
+                )
+            except asyncio.CancelledError:
+                now = datetime.now(timezone.utc).isoformat()
+                sub.status = "cancelled"
+                sub.updated_at = now
+                sub.completed_at = now
+                self._sync_subagent_counts(rec)
+                self.events.publish(
+                    rec.id,
+                    "subagent.cancelled",
+                    {
+                        "subagent": sub.to_dict(include_messages=True),
+                        "active_subagents": rec.active_subagents,
+                        "total_subagents": rec.total_subagents,
+                    },
+                )
+                raise
+            except Exception as exc:
+                now = datetime.now(timezone.utc).isoformat()
+                clean_err = _strip_ansi(str(exc)).strip() or type(exc).__name__
+                sub.status = "failed"
+                sub.error = clean_err
+                sub.updated_at = now
+                sub.completed_at = now
+                self._sync_subagent_counts(rec)
+                self.events.publish(
+                    rec.id,
+                    "subagent.failed",
+                    {
+                        "subagent": sub.to_dict(include_messages=True),
+                        "error": clean_err,
+                        "active_subagents": rec.active_subagents,
+                        "total_subagents": rec.total_subagents,
+                    },
+                )
 
     async def retry_run(self, run_id: str) -> RunRecord:
         """Retry a failed or interrupted run using its latest user prompt."""
@@ -459,6 +760,21 @@ class LocalCodeRunner:
                 self.events.publish(rec.id, "tool.call", {"tool": "write_file", "arguments": {"path": rel.strip()}})
                 self.events.publish(rec.id, "tool.result", {"tool": "write_file", "output": f"Wrote {rel.strip()}"})
 
+        if "[SUBAGENT:" in prompt or "[SUBAGENT_FG:" in prompt:
+            is_fg = "[SUBAGENT_FG:" in prompt
+            tag = "[SUBAGENT_FG:" if is_fg else "[SUBAGENT:"
+            marker = prompt.split(tag, 1)[1].split("]", 1)[0]
+            sub_name, sub_task = marker.split("=", 1) if "=" in marker else ("worker", marker)
+            sub = await self.spawn_subagent(
+                rec.id,
+                sub_task.strip(),
+                name=sub_name.strip() or "worker",
+                background=False if is_fg else None,
+                sender="main",
+            )
+            self.events.publish(rec.id, "tool.call", {"tool": "spawn_subagent", "arguments": {"name": sub.name, "task": sub.task, "mode": sub.mode}})
+            self.events.publish(rec.id, "tool.result", {"tool": "spawn_subagent", "output": f"{sub.id} ({sub.mode}: {sub.status})"})
+
         text = f"Completed `{rec.mode}` run in `{rec.workspace_name}` for: {prompt}"
         self.events.publish(rec.id, "message.delta", {"text": text})
         return text
@@ -555,6 +871,9 @@ class LocalCodeRunner:
         self,
         rec: RunRecord,
         approval_backend: WebApprovalBackend,
+        *,
+        loop: asyncio.AbstractEventLoop | None = None,
+        include_subagent_tools: bool = True,
     ) -> list[Any]:
         """Build safe, workspace-contained file tools for the native PraisonAI Agent."""
         from types import SimpleNamespace
@@ -621,57 +940,133 @@ class LocalCodeRunner:
             return "\n".join(matches) or f"No matches found for {q!r}."
 
         tools: list[Any] = [list_workspace_files, read_workspace_file, search_workspace_files]
-        if rec.mode == "plan":
-            return tools
+        if rec.mode != "plan":
+            def write_workspace_file(path: str, content: str) -> str:
+                """Create or overwrite a UTF-8 file strictly inside the active workspace/worktree."""
+                target = resolve_within_root(root, path)
+                self.events.publish(rec.id, "tool.call", {"tool": "write_workspace_file", "arguments": {"path": path, "bytes": len(content)}})
+                if rec.mode == "safe":
+                    req = SimpleNamespace(
+                        tool_name="write_workspace_file",
+                        arguments={"path": path, "bytes": len(content)},
+                        risk_level="medium",
+                        context={"diff_preview": f"+++ b/{path}\n{content[:600]}"},
+                    )
+                    decision = approval_backend.request_approval_sync(req)
+                    approved = getattr(decision, "approved", False) if not isinstance(decision, dict) else bool(decision.get("approved"))
+                    if not approved:
+                        self.events.publish(rec.id, "tool.result", {"tool": "write_workspace_file", "approved": False, "output": f"Denied write to {path}"})
+                        return f"User denied write to {path}."
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content, encoding="utf-8")
+                self.events.publish(rec.id, "tool.result", {"tool": "write_workspace_file", "approved": True, "output": f"Wrote {len(content)} chars to {path}"})
+                return f"Wrote {path} ({len(content)} chars)."
 
-        def write_workspace_file(path: str, content: str) -> str:
-            """Create or overwrite a UTF-8 file strictly inside the active workspace/worktree."""
-            target = resolve_within_root(root, path)
-            self.events.publish(rec.id, "tool.call", {"tool": "write_workspace_file", "arguments": {"path": path, "bytes": len(content)}})
-            if rec.mode == "safe":
-                req = SimpleNamespace(
-                    tool_name="write_workspace_file",
-                    arguments={"path": path, "bytes": len(content)},
-                    risk_level="medium",
-                    context={"diff_preview": f"+++ b/{path}\n{content[:600]}"},
+            def edit_workspace_file(path: str, old_text: str, new_text: str) -> str:
+                """Replace an exact snippet inside a workspace file."""
+                target = resolve_within_root(root, path)
+                if not target.is_file():
+                    return f"File not found: {path}"
+                current = target.read_text(encoding="utf-8", errors="replace")
+                if old_text not in current:
+                    return f"Target text not found in {path}."
+                self.events.publish(rec.id, "tool.call", {"tool": "edit_workspace_file", "arguments": {"path": path}})
+                if rec.mode == "safe":
+                    req = SimpleNamespace(
+                        tool_name="edit_workspace_file",
+                        arguments={"path": path},
+                        risk_level="medium",
+                        context={"diff_preview": f"--- a/{path}\n-{old_text[:300]}\n+++ b/{path}\n+{new_text[:300]}"},
+                    )
+                    decision = approval_backend.request_approval_sync(req)
+                    approved = getattr(decision, "approved", False) if not isinstance(decision, dict) else bool(decision.get("approved"))
+                    if not approved:
+                        self.events.publish(rec.id, "tool.result", {"tool": "edit_workspace_file", "approved": False, "output": f"Denied edit to {path}"})
+                        return f"User denied edit to {path}."
+                updated = current.replace(old_text, new_text, 1)
+                target.write_text(updated, encoding="utf-8")
+                self.events.publish(rec.id, "tool.result", {"tool": "edit_workspace_file", "approved": True, "output": f"Edited {path}"})
+                return f"Updated {path}."
+
+            tools.extend([write_workspace_file, edit_workspace_file])
+        if include_subagent_tools and loop is not None:
+            import json as _json
+
+            def spawn_subagent(task: str, name: str = "subagent", background: bool | None = None) -> str:
+                """Delegate a focused task to a sub-agent. Runs in the background by default so the main agent stays unblocked; pass background=False to block until completion."""
+                self.events.publish(
+                    rec.id,
+                    "tool.call",
+                    {"tool": "spawn_subagent", "arguments": {"name": name, "task": task, "background": background}},
                 )
-                decision = approval_backend.request_approval_sync(req)
-                approved = getattr(decision, "approved", False) if not isinstance(decision, dict) else bool(decision.get("approved"))
-                if not approved:
-                    self.events.publish(rec.id, "tool.result", {"tool": "write_workspace_file", "approved": False, "output": f"Denied write to {path}"})
-                    return f"User denied write to {path}."
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content, encoding="utf-8")
-            self.events.publish(rec.id, "tool.result", {"tool": "write_workspace_file", "approved": True, "output": f"Wrote {len(content)} chars to {path}"})
-            return f"Wrote {path} ({len(content)} chars)."
-
-        def edit_workspace_file(path: str, old_text: str, new_text: str) -> str:
-            """Replace an exact snippet inside a workspace file."""
-            target = resolve_within_root(root, path)
-            if not target.is_file():
-                return f"File not found: {path}"
-            current = target.read_text(encoding="utf-8", errors="replace")
-            if old_text not in current:
-                return f"Target text not found in {path}."
-            self.events.publish(rec.id, "tool.call", {"tool": "edit_workspace_file", "arguments": {"path": path}})
-            if rec.mode == "safe":
-                req = SimpleNamespace(
-                    tool_name="edit_workspace_file",
-                    arguments={"path": path},
-                    risk_level="medium",
-                    context={"diff_preview": f"--- a/{path}\n-{old_text[:300]}\n+++ b/{path}\n+{new_text[:300]}"},
+                fut = asyncio.run_coroutine_threadsafe(
+                    self.spawn_subagent(rec.id, task, name=name, background=background, sender="main"),
+                    loop,
                 )
-                decision = approval_backend.request_approval_sync(req)
-                approved = getattr(decision, "approved", False) if not isinstance(decision, dict) else bool(decision.get("approved"))
-                if not approved:
-                    self.events.publish(rec.id, "tool.result", {"tool": "edit_workspace_file", "approved": False, "output": f"Denied edit to {path}"})
-                    return f"User denied edit to {path}."
-            updated = current.replace(old_text, new_text, 1)
-            target.write_text(updated, encoding="utf-8")
-            self.events.publish(rec.id, "tool.result", {"tool": "edit_workspace_file", "approved": True, "output": f"Edited {path}"})
-            return f"Updated {path}."
+                sub = fut.result(timeout=300)
+                out = _json.dumps(
+                    {
+                        "subagent_id": sub.id,
+                        "name": sub.name,
+                        "mode": sub.mode,
+                        "status": sub.status,
+                        "output": sub.output,
+                        "active_subagents": rec.active_subagents,
+                    }
+                )
+                self.events.publish(
+                    rec.id,
+                    "tool.result",
+                    {"tool": "spawn_subagent", "output": f"{sub.name} ({sub.id}) — {sub.mode} ({sub.status})"},
+                )
+                return out
 
-        tools.extend([write_workspace_file, edit_workspace_file])
+            def send_subagent_message(subagent_id: str, message: str, background: bool | None = None) -> str:
+                """Send a follow-up message or instruction directly to an existing sub-agent."""
+                self.events.publish(
+                    rec.id,
+                    "tool.call",
+                    {"tool": "send_subagent_message", "arguments": {"subagent_id": subagent_id, "message": message}},
+                )
+                fut = asyncio.run_coroutine_threadsafe(
+                    self.send_subagent_message(rec.id, subagent_id, message, sender="main", background=background),
+                    loop,
+                )
+                sub = fut.result(timeout=300)
+                out = _json.dumps({"subagent_id": sub.id, "name": sub.name, "status": sub.status, "output": sub.output})
+                self.events.publish(rec.id, "tool.result", {"tool": "send_subagent_message", "output": f"Sent to {sub.name} ({sub.status})"})
+                return out
+
+            def list_subagents() -> str:
+                """List all sub-agents spawned for this task along with their current status and output."""
+                items = self.list_subagents(rec.id)
+                return _json.dumps(
+                    {
+                        "subagent_mode": rec.subagent_mode,
+                        "active_subagents": rec.active_subagents,
+                        "total_subagents": len(items),
+                        "subagents": [
+                            {
+                                "id": s["id"],
+                                "name": s["name"],
+                                "mode": s["mode"],
+                                "status": s["status"],
+                                "task": s["task"],
+                                "output": s["output"][:600],
+                            }
+                            for s in items
+                        ],
+                    }
+                )
+
+            def get_subagent_result(subagent_id: str) -> str:
+                """Inspect a sub-agent's current status, full output, and message history."""
+                sub = self.get_subagent(rec.id, subagent_id)
+                if sub is None:
+                    return _json.dumps({"error": f"Unknown subagent: {subagent_id}"})
+                return _json.dumps(sub.to_dict(include_messages=True))
+
+            tools.extend([spawn_subagent, send_subagent_message, list_subagents, get_subagent_result])
         return tools
 
     def _build_conversation_prompt(self, rec: RunRecord, prompt: str) -> str:
@@ -705,7 +1100,8 @@ class LocalCodeRunner:
     ) -> str:
         """Run a PraisonAI Agent lazily inside the workspace/worktree with contained tools."""
         self.events.publish(rec.id, "step.thinking", {"text": f"Working in {rec.workspace_name} ({rec.mode} mode)..."})
-        tools = self._build_workspace_tools(rec, approval_backend)
+        loop = asyncio.get_running_loop()
+        tools = self._build_workspace_tools(rec, approval_backend, loop=loop, include_subagent_tools=True)
         full_prompt = self._build_conversation_prompt(rec, prompt)
 
         def _invoke() -> str:
@@ -716,9 +1112,16 @@ class LocalCodeRunner:
                 if rec.mode == "plan"
                 else "Keep edits minimal, safe, and tested using the workspace tools."
             )
+            sub_rule = (
+                f"Sub-agent delegation is enabled (default mode: {rec.subagent_mode}). "
+                "When the user asks you to delegate work to sub-agents or run tasks in parallel, call "
+                "spawn_subagent(task, name=...) (runs in background by default so you stay free to keep chatting "
+                "with the user; pass background=False to wait inline). You can also call list_subagents(), "
+                "get_subagent_result(subagent_id), and send_subagent_message(subagent_id, message)."
+            )
             instructions = (
                 f"You are PraisonAI Code operating inside workspace directory: {rec.cwd}. "
-                f"Branch: {rec.branch or 'default'}. {mode_rule} "
+                f"Branch: {rec.branch or 'default'}. {mode_rule} {sub_rule} "
                 "Always use the provided workspace tools (list_workspace_files, read_workspace_file, search_workspace_files) "
                 "to inspect real files instead of guessing."
             )
@@ -792,6 +1195,12 @@ class LocalCodeRunner:
             task = self._tasks.get(run_id)
             if task and not task.done():
                 task.cancel()
+        for sub_task in list(self._subagent_tasks.values()):
+            if not sub_task.done():
+                sub_task.cancel()
+        if self._subagent_tasks:
+            await asyncio.gather(*self._subagent_tasks.values(), return_exceptions=True)
+        self._subagent_tasks.clear()
         if self._tasks:
             await asyncio.gather(*self._tasks.values(), return_exceptions=True)
         self._tasks.clear()
@@ -801,6 +1210,7 @@ __all__ = [
     "LocalCodeRunner",
     "RunRecord",
     "RunnerBackendProtocol",
+    "SubagentRecord",
     "format_line_comments_prompt",
     "probe_engines",
 ]

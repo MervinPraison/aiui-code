@@ -14,6 +14,30 @@ export interface EngineInfo {
   kind: 'native' | 'cli'
 }
 
+export interface SubagentMessage {
+  role: 'user' | 'assistant' | 'system'
+  content: string
+  sender: string
+  timestamp: string
+}
+
+export interface SubagentRecord {
+  id: string
+  run_id: string
+  name: string
+  task: string
+  mode: 'background' | 'foreground'
+  background: boolean
+  status: 'running' | 'completed' | 'failed' | 'cancelled'
+  created_at: string
+  updated_at: string
+  completed_at: string
+  output: string
+  error: string
+  message_count?: number
+  messages: SubagentMessage[]
+}
+
 export interface RunRecord {
   id: string
   workspace_id: string
@@ -23,6 +47,9 @@ export interface RunRecord {
   engine: string
   model: string
   mode: 'safe' | 'plan' | 'auto'
+  subagent_mode?: 'background' | 'foreground'
+  active_subagents?: number
+  total_subagents?: number
   branch: string
   worktree_slug: string
   is_worktree: boolean

@@ -284,6 +284,14 @@ export function WorkspaceSidebar({
                           <div className="ac-run-row">
                             <span className={`ac-dot ac-dot-${run.status}`} aria-hidden="true" />
                             <span className="ac-run-title">{run.title}</span>
+                            {(run.active_subagents ?? 0) > 0 && (
+                              <span
+                                className="ac-run-subbadge"
+                                title={`${run.active_subagents} sub-agent(s) working in background`}
+                              >
+                                {run.active_subagents} bg
+                              </span>
+                            )}
                             {age && <span className="ac-run-age">{age}</span>}
                           </div>
                           {(run.additions > 0 || run.deletions > 0 || run.engine !== 'praisonai') && (
