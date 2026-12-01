@@ -266,25 +266,25 @@ export function RunThread({
           <h3 className="ac-crumb-title">{run.title}</h3>
         </div>
         <div className="ac-canvas-bar-right">
-          <button
-            type="button"
-            className={`ac-bar-btn ${activeSubagents > 0 ? 'is-working' : showSubPanel ? 'is-active' : ''}`}
-            data-testid="subagents-toggle-btn"
-            title="View or spawn background/foreground sub-agents"
-            onClick={() => setSubPanelOpen((v) => !v)}
-          >
-            <span
-              className={`ac-dot ${activeSubagents > 0 ? 'ac-dot-running' : 'ac-dot-completed'}`}
-              aria-hidden="true"
-            />
-            <span>
-              {activeSubagents > 0
-                ? `${activeSubagents} ${activeSubagents === 1 ? 'agent' : 'agents'} working`
-                : subagents.length > 0
-                  ? `Sub-agents (${subagents.length})`
-                  : 'Sub-agents'}
-            </span>
-          </button>
+          {(subagents.length > 0 || subPanelOpen) && (
+            <button
+              type="button"
+              className={`ac-bar-btn ${activeSubagents > 0 ? 'is-working' : showSubPanel ? 'is-active' : ''}`}
+              data-testid="subagents-toggle-btn"
+              title="View or manage background sub-agents"
+              onClick={() => setSubPanelOpen((v) => !v)}
+            >
+              <span
+                className={`ac-dot ${activeSubagents > 0 ? 'ac-dot-running' : 'ac-dot-completed'}`}
+                aria-hidden="true"
+              />
+              <span>
+                {activeSubagents > 0
+                  ? `${activeSubagents} ${activeSubagents === 1 ? 'agent' : 'agents'} working`
+                  : `Background Tasks (${subagents.length})`}
+              </span>
+            </button>
+          )}
           {(run.status === 'failed' || run.status === 'interrupted') && (
             <button
               type="button"
@@ -344,9 +344,9 @@ export function RunThread({
             <span className="ac-sub-tag">{run.engine}</span>
             {run.branch && <span className="ac-sub-tag ac-mono">{run.branch.replace(/^praisonai\//, '')}</span>}
             <span className="ac-sub-tag">{MODE_LABELS[run.mode] ?? run.mode}</span>
-            <span className="ac-sub-tag">
-              Sub-agents: {run.subagent_mode === 'foreground' ? 'Foreground' : 'Background'}
-            </span>
+            {run.subagent_mode === 'foreground' && (
+              <span className="ac-sub-tag">Sub-agents: Foreground</span>
+            )}
             {run.is_worktree && <span className="ac-sub-tag">Isolated worktree</span>}
             {checkpoints.length > 0 && (
               <span className="ac-sub-snapshots" aria-label="Checkpoints">
@@ -422,6 +422,25 @@ export function RunThread({
                 >
                   <span className="ac-step-tag">Sub-agent</span>
                   <span>{label}</span>
+                </button>
+              )
+            }
+            if (ev.type === 'subagent.steered') {
+              const count = Number(ev.payload.forwarded_count || 0)
+              const names = Array.isArray(ev.payload.names) ? (ev.payload.names as string[]).join(', ') : ''
+              const msg = String(ev.payload.text || '')
+              return (
+                <button
+                  key={ev.seq}
+                  type="button"
+                  className="ac-step-inline ac-step-clickable"
+                  onClick={() => setSubPanelOpen(true)}
+                >
+                  <span className="ac-step-tag">Forwarded</span>
+                  <span>
+                    Sent update to {count} running {count === 1 ? 'sub-agent' : 'sub-agents'}
+                    {names ? ` (${names})` : ''}: {msg}
+                  </span>
                 </button>
               )
             }

@@ -202,6 +202,9 @@ class LocalCodeRunner:
         self._subagents: dict[str, dict[str, SubagentRecord]] = {}
         self._subagent_tasks: dict[str, asyncio.Task[Any]] = {}
         self._subagent_locks: dict[str, asyncio.Lock] = {}
+        self._active_subagent_agents: dict[str, Any] = {}
+        self._subagent_interrupt_controllers: dict[str, Any] = {}
+        self._subagent_steering_queues: dict[str, list[str]] = {}
         self._active_agents: dict[str, Any] = {}
         self._interrupt_controllers: dict[str, Any] = {}
         self._chdir_lock = asyncio.Lock()
@@ -326,6 +329,7 @@ class LocalCodeRunner:
                 if mode is not None:
                     rec.mode = mode
                 await self.steer(run_id, prompt, sender=sender)
+                self._forward_to_running_subagents(rec, prompt, sender=sender)
             return rec
 
         if mode is not None:
@@ -339,8 +343,53 @@ class LocalCodeRunner:
             "message.user",
             {"text": prompt, "line_comments": line_comments or []},
         )
+        # Automatically forward new user info to any sub-agents still running in the background.
+        self._forward_to_running_subagents(rec, prompt, sender=sender)
         self._launch_turn(rec, prompt)
         return rec
+
+    def _forward_to_running_subagents(self, rec: RunRecord, text: str, *, sender: str = "user") -> int:
+        """Automatically pass new user guidance to any sub-agents still running in the background."""
+        subs = [s for s in self._subagents.get(rec.id, {}).values() if s.status == "running"]
+        if not subs:
+            return 0
+        now = datetime.now(timezone.utc).isoformat()
+        forwarded_ids: list[str] = []
+        forwarded_names: list[str] = []
+        live_count = 0
+        for sub in subs:
+            sub.messages.append(
+                {"role": "user", "content": text, "sender": f"{sender}:auto-forward", "timestamp": now}
+            )
+            sub.updated_at = now
+            live_agent = self._active_subagent_agents.get(sub.id)
+            injected_live = False
+            if live_agent is not None and callable(getattr(live_agent, "steer", None)):
+                try:
+                    sid = live_agent.steer(text, priority=10)
+                    injected_live = bool(sid)
+                except Exception:
+                    injected_live = False
+            if injected_live:
+                live_count += 1
+            else:
+                self._subagent_steering_queues.setdefault(sub.id, []).append(text)
+            forwarded_ids.append(sub.id)
+            forwarded_names.append(sub.name)
+
+        self.events.publish(
+            rec.id,
+            "subagent.steered",
+            {
+                "forwarded_count": len(forwarded_ids),
+                "injected_live_count": live_count,
+                "subagent_ids": forwarded_ids,
+                "names": forwarded_names,
+                "text": text,
+                "sender": sender,
+            },
+        )
+        return len(forwarded_ids)
 
     def _publish_queue(self, rec: RunRecord) -> None:
         rec.queued_count = len(rec.queued_messages)
@@ -670,6 +719,13 @@ class LocalCodeRunner:
         sub = self._subagents.get(run_id, {}).get(sub_id)
         if sub is None:
             raise KeyError(f"Unknown subagent: {sub_id!r}")
+        ic = self._subagent_interrupt_controllers.pop(sub_id, None)
+        if ic is not None:
+            try:
+                ic.request_interrupt("cancelled by user")
+            except Exception:
+                pass
+        self._subagent_steering_queues.pop(sub_id, None)
         t = self._subagent_tasks.pop(sub_id, None)
         if t is not None and not t.done():
             t.cancel()
@@ -690,6 +746,56 @@ class LocalCodeRunner:
             )
         return sub
 
+    async def _run_cli_backend_subagent(self, rec: RunRecord, sub: SubagentRecord, prompt: str) -> str:
+        """Execute a sub-agent turn using the run's selected CLI engine (claude-code/codex/gemini/grok)."""
+        import os
+
+        from praisonai_code.cli_backends import registry as cbr
+
+        backend = cbr.resolve_cli_backend(rec.engine)
+        if backend is None:
+            raise RuntimeError(f"CLI backend {rec.engine!r} is not registered")
+        if rec.engine == "gemini-cli" and hasattr(backend, "config"):
+            backend.config.env["GEMINI_CLI_TRUST_WORKSPACE"] = "true"
+
+        chunks: list[str] = []
+        kwargs: dict[str, Any] = {"cwd": str(rec.cwd)}
+        if rec.model:
+            kwargs["model"] = rec.model
+
+        async def _consume() -> None:
+            async for delta in backend.stream(prompt, **kwargs):
+                delta_type = str(getattr(delta, "type", "") or getattr(delta, "kind", "text") or "text")
+                content = str(getattr(delta, "content", "") or "")
+                if not content:
+                    meta = getattr(delta, "metadata", None)
+                    if isinstance(meta, dict) and isinstance(meta.get("result"), str):
+                        content = meta["result"]
+                if delta_type == "error":
+                    raise RuntimeError(_strip_ansi(content or f"{rec.engine} subagent error"))
+                if not content:
+                    continue
+                if delta_type in {"result", "assistant"}:
+                    if not chunks:
+                        chunks.append(content)
+                elif delta_type not in {"tool_call", "tool", "tool_use", "thinking"}:
+                    chunks.append(content)
+
+        if rec.engine == "claude-code":
+            async with self._chdir_lock:
+                prev_cwd = os.getcwd()
+                os.chdir(rec.cwd)
+                try:
+                    await _consume()
+                finally:
+                    try:
+                        os.chdir(prev_cwd)
+                    except OSError:
+                        pass
+        else:
+            await _consume()
+        return "".join(chunks)
+
     async def _execute_subagent_turn(self, rec: RunRecord, sub: SubagentRecord, prompt: str) -> None:
         lock = self._subagent_locks.setdefault(sub.id, asyncio.Lock())
         loop = asyncio.get_running_loop()
@@ -706,13 +812,20 @@ class LocalCodeRunner:
             sub.updated_at = datetime.now(timezone.utc).isoformat()
             self._sync_subagent_counts(rec)
             try:
-                if rec.engine == "mock":
-                    delay = 0.05 if not sub.background else 0.25
-                    if "[SLOW]" in prompt:
-                        delay = 1.5
-                    await asyncio.sleep(delay)
-                    reply = f"[subagent:{sub.name}] Completed in `{rec.workspace_name}`: {prompt}"
-                else:
+                async def _run_one(turn_prompt: str) -> str:
+                    if rec.engine == "mock":
+                        delay = 0.05 if not sub.background else 0.25
+                        if "[SLOW]" in turn_prompt:
+                            delay = 1.5
+                        await asyncio.sleep(delay)
+                        return f"[subagent:{sub.name}] Completed in `{rec.workspace_name}`: {turn_prompt}"
+                    if rec.engine in {"claude-code", "codex-cli", "gemini-cli", "grok-cli"}:
+                        sub_prompt = (
+                            f"You are sub-agent '{sub.name}' assisting on workspace {rec.workspace_name} "
+                            f"(branch: {rec.branch or 'default'}, mode: {rec.mode}).\n\n{turn_prompt}"
+                        )
+                        return await self._run_cli_backend_subagent(rec, sub, sub_prompt)
+
                     tools = self._build_workspace_tools(rec, approval_backend, include_subagent_tools=False)
                     prior = [
                         f"{m['role']}: {m['content']}"
@@ -720,9 +833,9 @@ class LocalCodeRunner:
                         if m.get("content")
                     ]
                     full_prompt = (
-                        f"Previous conversation:\n{chr(10).join(prior)}\n\nLatest instruction:\n{prompt}"
+                        f"Previous conversation:\n{chr(10).join(prior)}\n\nLatest instruction:\n{turn_prompt}"
                         if prior
-                        else prompt
+                        else turn_prompt
                     )
 
                     def _invoke_sub() -> str:
@@ -740,13 +853,37 @@ class LocalCodeRunner:
                             "instructions": instructions,
                             "tools": tools,
                             "output": "silent",
+                            "message_steering": True,
                         }
+                        ic = None
+                        try:
+                            from praisonaiagents.agent.interrupt import InterruptController
+
+                            ic = InterruptController()
+                            kwargs["interrupt_controller"] = ic
+                        except Exception:
+                            ic = None
                         if rec.model:
                             kwargs["llm"] = rec.model
                         agent = Agent(**kwargs)
-                        return str(agent.start(full_prompt) or "")
+                        self._active_subagent_agents[sub.id] = agent
+                        if ic is not None:
+                            self._subagent_interrupt_controllers[sub.id] = ic
+                        try:
+                            return str(agent.start(full_prompt) or "")
+                        finally:
+                            self._active_subagent_agents.pop(sub.id, None)
+                            self._subagent_interrupt_controllers.pop(sub.id, None)
 
-                    reply = await asyncio.to_thread(_invoke_sub)
+                    return await asyncio.to_thread(_invoke_sub)
+
+                reply = await _run_one(prompt)
+                # Drain any updates forwarded while this sub-agent was running without live steering.
+                q = self._subagent_steering_queues.get(sub.id)
+                while q:
+                    forwarded_msg = q.pop(0)
+                    follow_reply = await _run_one(forwarded_msg)
+                    reply = f"{reply}\n\n[Updated with forwarded guidance]: {follow_reply}" if rec.engine == "mock" else follow_reply
 
                 now = datetime.now(timezone.utc).isoformat()
                 sub.output = reply
@@ -1285,10 +1422,19 @@ class LocalCodeRunner:
                 prior.append(f"User: {ev['payload'].get('text', '')}")
             elif ev["type"] == "message.completed":
                 prior.append(f"Assistant: {ev['payload'].get('text', '')}")
+        subs = list(self._subagents.get(rec.id, {}).values())
+        sub_note = ""
+        if subs:
+            lines = [
+                f"- {s.name} ({s.id}, {s.status}, {s.mode}): {s.task[:100]}"
+                + (f" -> {s.output[:160]}" if s.output else "")
+                for s in subs[-6:]
+            ]
+            sub_note = "Current sub-agents in this run:\n" + "\n".join(lines) + "\n\n"
         if not prior:
-            return prompt
+            return f"{sub_note}{prompt}" if sub_note else prompt
         recent = "\n\n".join(prior[-6:])
-        return f"Previous conversation in this run:\n{recent}\n\nLatest request:\n{prompt}"
+        return f"{sub_note}Previous conversation in this run:\n{recent}\n\nLatest request:\n{prompt}"
 
     async def _run_praisonai_engine(
         self,
@@ -1313,11 +1459,13 @@ class LocalCodeRunner:
                 else "Keep edits minimal, safe, and tested using the workspace tools."
             )
             sub_rule = (
-                f"Sub-agent delegation is enabled (default mode: {rec.subagent_mode}). "
-                "When the user asks you to delegate work to sub-agents or run tasks in parallel, call "
-                "spawn_subagent(task, name=...) (runs in background by default so you stay free to keep chatting "
-                "with the user; pass background=False to wait inline). You can also call list_subagents(), "
-                "get_subagent_result(subagent_id), and send_subagent_message(subagent_id, message)."
+                f"Handle straightforward requests directly yourself without spawning sub-agents. "
+                f"When a task is complex, multi-part, or benefits from parallel investigation/execution "
+                f"(or when the user asks), delegate focused subtasks via spawn_subagent(task, name=...) "
+                f"(default mode: {rec.subagent_mode}, so you stay responsive while sub-agents work asynchronously; "
+                "pass background=False only when you must wait inline). Any new messages the user sends while "
+                "sub-agents are running are forwarded automatically, and you can also inspect or coordinate with "
+                "list_subagents(), get_subagent_result(subagent_id), and send_subagent_message(subagent_id, message)."
             )
             instructions = (
                 f"You are PraisonAI Code operating inside workspace directory: {rec.cwd}. "

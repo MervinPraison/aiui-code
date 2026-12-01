@@ -240,6 +240,19 @@ export function NewTaskComposer({
                   onChange={(e) => setModel(e.target.value)}
                 />
               </label>
+              <label className="ac-inline-label">
+                <span>Sub-agents</span>
+                <select
+                  className="ac-input ac-input-sm"
+                  aria-label="Sub-agent mode"
+                  title="Background (default): sub-agents work asynchronously so you can keep chatting with the main agent"
+                  value={subagentMode}
+                  onChange={(e) => setSubagentMode(e.target.value as 'background' | 'foreground')}
+                >
+                  <option value="background">Background (default)</option>
+                  <option value="foreground">Foreground (wait inline)</option>
+                </select>
+              </label>
             </div>
           )}
 
@@ -282,23 +295,12 @@ export function NewTaskComposer({
                 <option value="auto">Auto-apply</option>
               </select>
 
-              <select
-                className="ac-ghost-select"
-                aria-label="Sub-agent mode"
-                title="Background (default): sub-agents work asynchronously so you can keep chatting with the main agent"
-                value={subagentMode}
-                onChange={(e) => setSubagentMode(e.target.value as 'background' | 'foreground')}
-              >
-                <option value="background">Sub-agents: Background</option>
-                <option value="foreground">Sub-agents: Foreground</option>
-              </select>
-
               <button
                 type="button"
                 className={`ac-ghost-btn ${showAdvanced ? 'is-active' : ''}`}
                 onClick={() => setShowAdvanced((v) => !v)}
-                aria-label="Model override"
-                title="Custom model"
+                aria-label="Model and options"
+                title="Custom model and sub-agent options"
               >
                 <IconSliders size={13} />
                 <span>{model.trim() || 'Model'}</span>

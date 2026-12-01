@@ -120,7 +120,7 @@ export function RunOverviewCard({
             <span>
               {(() => {
                 const n = subagents.filter((s) => s.status === 'running').length
-                return n > 0 ? `${n} ${n === 1 ? 'agent' : 'agents'} working` : 'Sub-agents'
+                return n > 0 ? `${n} ${n === 1 ? 'agent' : 'agents'} working` : 'Background Tasks'
               })()}
             </span>
             {subagents.length > 0 && <span className="ac-overview-count">{subagents.length}</span>}

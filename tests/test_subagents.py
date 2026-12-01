@@ -159,3 +159,52 @@ def test_subagents_cli_commands(tmp_path: Path, monkeypatch):
         r2 = runner.invoke(cli, ["subagents", "list", run_id, "--json"])
         assert r2.exit_code == 0, r2.output
         assert '"total_subagents": 1' in r2.output
+
+
+def test_user_message_auto_forwards_to_running_subagent(tmp_path: Path):
+    app, _ = _make_app(tmp_path)
+    with TestClient(app) as client:
+        ws_id = client.get("/api/plugins/code/workspaces").json()["workspaces"][0]["id"]
+        created = client.post(
+            "/api/plugins/code/runs",
+            json={
+                "workspace_id": ws_id,
+                "prompt": "Investigate [SUBAGENT:slow-worker=[SLOW] scan logs]",
+                "engine": "mock",
+                "subagent_mode": "background",
+                "worktree": False,
+            },
+        )
+        assert created.status_code == 201
+        run_id = created.json()["id"]
+
+        # Wait until main turn completes while background subagent is still running.
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            d = client.get(f"/api/plugins/code/runs/{run_id}").json()
+            if d["run"]["status"] == "completed" and d["run"]["active_subagents"] == 1:
+                break
+            time.sleep(0.05)
+
+        # User sends a normal message to the main chat while the sub-agent is still running.
+        sent = client.post(
+            f"/api/plugins/code/runs/{run_id}/message",
+            json={"text": "Also check timeout errors"},
+        )
+        assert sent.status_code == 200
+
+        # Wait for the sub-agent to finish processing the automatically forwarded update.
+        deadline = time.monotonic() + 6.0
+        final_detail = {}
+        while time.monotonic() < deadline:
+            final_detail = client.get(f"/api/plugins/code/runs/{run_id}").json()
+            if final_detail["run"]["active_subagents"] == 0 and final_detail["run"]["status"] == "completed":
+                break
+            time.sleep(0.05)
+
+        event_types = [e["type"] for e in final_detail["events"]]
+        assert "subagent.steered" in event_types
+        sub = final_detail["subagents"][0]
+        assert sub["status"] == "completed"
+        assert "Also check timeout errors" in sub["output"]
+        assert any(m.get("sender") == "user:auto-forward" for m in sub["messages"])
