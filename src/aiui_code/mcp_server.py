@@ -99,6 +99,38 @@ MCP_TOOLS: list[dict[str, Any]] = [
         ),
     },
     {
+        "name": "code_list_memory",
+        "description": "List a workspace's MEMORY.md index and saved memory topic slugs.",
+        "inputSchema": _obj_schema(
+            {"workspace_id": {"type": "string", "description": "Workspace ID."}},
+            required=["workspace_id"],
+        ),
+    },
+    {
+        "name": "code_read_memory",
+        "description": "Read a saved project memory topic markdown file.",
+        "inputSchema": _obj_schema(
+            {
+                "workspace_id": {"type": "string", "description": "Workspace ID."},
+                "topic": {"type": "string", "description": "Memory topic slug."},
+            },
+            required=["workspace_id", "topic"],
+        ),
+    },
+    {
+        "name": "code_save_memory",
+        "description": "Save a concise reusable project note to MEMORY.md + <topic>.md.",
+        "inputSchema": _obj_schema(
+            {
+                "workspace_id": {"type": "string", "description": "Workspace ID."},
+                "topic": {"type": "string", "description": "Topic slug (e.g. testing, conventions)."},
+                "summary": {"type": "string", "description": "One-line index summary."},
+                "content": {"type": "string", "description": "Markdown body."},
+            },
+            required=["workspace_id", "topic", "summary", "content"],
+        ),
+    },
+    {
         "name": "code_start_run",
         "description": "Start a new coding agent run inside a workspace (optionally in an isolated git worktree).",
         "inputSchema": _obj_schema(
@@ -593,6 +625,17 @@ def _dispatch_client_tool(client: CodeClient, name: str, args: dict[str, Any]) -
         return client.search_runs(str(args["query"]), limit=int(args.get("limit") or 20))
     if name == "code_mark_read":
         return client.mark_read(str(args["run_id"]))
+    if name == "code_list_memory":
+        return client.list_memory(str(args["workspace_id"]))
+    if name == "code_read_memory":
+        return client.read_memory(str(args["workspace_id"]), str(args["topic"]))
+    if name == "code_save_memory":
+        return client.save_memory(
+            str(args["workspace_id"]),
+            str(args["topic"]),
+            summary=str(args["summary"]),
+            content=str(args["content"]),
+        )
     if name == "code_start_run":
         return client.start_run(
             workspace_id=str(args["workspace_id"]),
@@ -745,6 +788,27 @@ async def _dispatch_service_tool(svc: Any, name: str, args: dict[str, Any]) -> A
         return {"query": q, "runs": svc.runner.search_runs(q, limit=int(args.get("limit") or 20))}
     if name == "code_mark_read":
         return svc.runner.mark_read(str(args["run_id"])).to_dict()
+    if name == "code_list_memory":
+        ws_id = str(args["workspace_id"])
+        ws = svc.workspaces.get(ws_id)
+        if ws is None:
+            raise KeyError(f"Workspace not found: {ws_id!r}")
+        return {"workspace_id": ws_id, "index": svc.memory.load_index(ws.path), "topics": svc.memory.list_topics(ws.path)}
+    if name == "code_read_memory":
+        ws_id = str(args["workspace_id"])
+        ws = svc.workspaces.get(ws_id)
+        if ws is None:
+            raise KeyError(f"Workspace not found: {ws_id!r}")
+        return {"workspace_id": ws_id, "topic": str(args["topic"]), "content": svc.memory.read_topic(ws.path, str(args["topic"]))}
+    if name == "code_save_memory":
+        ws_id = str(args["workspace_id"])
+        ws = svc.workspaces.get(ws_id)
+        if ws is None:
+            raise KeyError(f"Workspace not found: {ws_id!r}")
+        return {
+            "workspace_id": ws_id,
+            **svc.memory.save_topic(ws.path, str(args["topic"]), str(args["summary"]), str(args["content"])),
+        }
     if name == "code_start_run":
         rec = await svc.runner.start_run(
             workspace_id=str(args["workspace_id"]),

@@ -135,6 +135,25 @@ class CodeClient:
             query={"dir": rel_dir},
         )
 
+    def list_memory(self, ws_id: str) -> dict[str, Any]:
+        return self._request("GET", f"/workspaces/{urllib.parse.quote(ws_id, safe='')}/memory")
+
+    def read_memory(self, ws_id: str, topic: str) -> dict[str, Any]:
+        return self._request(
+            "GET",
+            f"/workspaces/{urllib.parse.quote(ws_id, safe='')}/memory/{urllib.parse.quote(topic, safe='')}",
+        )
+
+    def save_memory(self, ws_id: str, topic: str, *, summary: str, content: str) -> dict[str, Any]:
+        return self._request(
+            "PUT",
+            f"/workspaces/{urllib.parse.quote(ws_id, safe='')}/memory/{urllib.parse.quote(topic, safe='')}",
+            body={"summary": summary, "content": content},
+        )
+
+    def get_tool_result(self, run_id: str, seq: int) -> dict[str, Any]:
+        return self._request("GET", f"/runs/{urllib.parse.quote(run_id, safe='')}/tool-results/{int(seq)}")
+
     # --- Runs & Live Control ---
     def list_runs(self, *, workspace_id: str | None = None, include_archived: bool = False) -> dict[str, Any]:
         q: dict[str, Any] = {"workspace_id": workspace_id}

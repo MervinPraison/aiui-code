@@ -45,10 +45,19 @@ export const codeApi = {
       { signal },
     ),
 
-  runs: (workspaceId?: string, signal?: AbortSignal) => {
-    const qs = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : ''
+  runs: (workspaceId?: string, signal?: AbortSignal, includeArchived = false) => {
+    const params = new URLSearchParams()
+    if (workspaceId) params.set('workspace_id', workspaceId)
+    if (includeArchived) params.set('include_archived', '1')
+    const qs = params.toString() ? `?${params.toString()}` : ''
     return fetchJson<{ runs: RunRecord[] }>(`${BASE}/runs${qs}`, { signal })
   },
+
+  getToolResult: (runId: string, seq: number, signal?: AbortSignal) =>
+    fetchJson<{ run_id: string; seq: number; output: string }>(
+      `${BASE}/runs/${encodeURIComponent(runId)}/tool-results/${seq}`,
+      { signal },
+    ),
 
   searchRuns: (query: string, limit = 20, signal?: AbortSignal) =>
     fetchJson<{ query: string; runs: RunRecord[] }>(

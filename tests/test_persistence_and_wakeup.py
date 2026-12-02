@@ -126,6 +126,11 @@ def test_tool_output_offloading_and_reactive_manager_wakeup(tmp_path: Path):
         assert out_path.read_text(encoding="utf-8") == huge
         assert len(ev["payload"]["output"]) < 2000
 
+        # Verify HTTP tool-results viewer returns the exact full offloaded output.
+        fetched = client.get(f"/api/plugins/code/runs/{run_id}/tool-results/{ev['seq']}")
+        assert fetched.status_code == 200
+        assert fetched.json()["output"] == huge
+
 
 def test_project_memory_index_and_temp_exclusion(tmp_path: Path, monkeypatch):
     # Use a non-temp path simulated via monkeypatching _is_ephemeral_path so tmp_path works in test.
@@ -144,3 +149,30 @@ def test_project_memory_index_and_temp_exclusion(tmp_path: Path, monkeypatch):
     assert "[testing](testing.md)" in idx
     assert "Run pytest -q before pushing" in idx
     assert "pytest -q" in store.read_topic(proj, "testing")
+
+    # Verify REST + MCP parity for workspace MEMORY.md endpoints.
+    plugin = CodePlugin(state_dir=tmp_path / "state2", allow_web_add=True)
+    app = create_code_app(workspaces=[proj], host="127.0.0.1", code_plugin=plugin)
+    with TestClient(app) as client:
+        ws_id = client.get("/api/plugins/code/workspaces").json()["workspaces"][0]["id"]
+        put = client.put(
+            f"/api/plugins/code/workspaces/{ws_id}/memory/conventions",
+            json={"summary": "Use ruff before commit", "content": "Always run ruff check src/ tests/."},
+        )
+        assert put.status_code == 200
+        assert put.json()["saved"] == "true"
+
+        listed = client.get(f"/api/plugins/code/workspaces/{ws_id}/memory").json()
+        assert "conventions" in listed["topics"]
+        assert "Use ruff before commit" in listed["index"]
+
+        got = client.get(f"/api/plugins/code/workspaces/{ws_id}/memory/conventions").json()
+        assert "ruff check" in got["content"]
+
+        # MCP parity: code_list_memory
+        mcp = client.post(
+            "/api/plugins/code/mcp",
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "code_list_memory", "arguments": {"workspace_id": ws_id}}},
+        ).json()
+        assert mcp["result"]["isError"] is False
+        assert "conventions" in mcp["result"]["structuredContent"]["topics"]

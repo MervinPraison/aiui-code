@@ -172,6 +172,15 @@ class CodePersistence:
         preview = text[:1200] + f"\n… [offloaded {len(text)} chars → {out_file}]"
         return preview, str(out_file)
 
+    def read_tool_output(self, run_id: str, seq: int) -> str | None:
+        """Read an offloaded tool output strictly from ``runs/<run_id>/tool-results/<seq>.txt``."""
+        if self._dir is None or seq <= 0:
+            return None
+        path = self._dir / "runs" / _safe_run_id(run_id) / "tool-results" / f"{int(seq)}.txt"
+        if not path.is_file():
+            return None
+        return path.read_text(encoding="utf-8", errors="replace")
+
     def append_event(self, run_id: str, event: dict[str, Any]) -> None:
         run_dir = self._run_dir(run_id)
         if run_dir is None:

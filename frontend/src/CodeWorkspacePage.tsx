@@ -110,8 +110,13 @@ function useRunStream(runId: string) {
 }
 
 export function CodeWorkspacePage() {
+  const [showArchived, setShowArchived] = useState(false)
   const wsData = useLiveData('code:workspaces', (signal) => codeApi.workspaces(signal), { intervalMs: 20_000 })
-  const runsData = useLiveData('code:runs', (signal) => codeApi.runs(undefined, signal), { intervalMs: 15_000 })
+  const runsData = useLiveData(
+    showArchived ? 'code:runs:all' : 'code:runs',
+    (signal) => codeApi.runs(undefined, signal, showArchived),
+    { intervalMs: 15_000 },
+  )
   const enginesData = useLiveData('code:engines', (signal) => codeApi.engines(signal), { intervalMs: 60_000 })
   const healthData = useLiveData('code:health', (signal) => codeApi.health(signal), { intervalMs: 20_000 })
   const approvalsData = useLiveData('code:approvals', (signal) => codeApi.approvals(undefined, signal), { intervalMs: 15_000 })
@@ -256,6 +261,15 @@ export function CodeWorkspacePage() {
     await runsData.refresh()
   }
 
+  const handleToggleArchive = async (run: RunRecord) => {
+    await codeApi.updateRun(run.id, { archived: !run.archived })
+    if (!run.archived && activeRunId === run.id) {
+      setActiveRunId('')
+      setShowInspector(false)
+    }
+    await runsData.refresh()
+  }
+
   const handleDeleteRun = async (runId: string) => {
     await codeApi.deleteRun(runId)
     if (activeRunId === runId) {
@@ -348,6 +362,9 @@ export function CodeWorkspacePage() {
             onSelectRun={handleSelectRun}
             onDeleteRun={handleDeleteRun}
             onTogglePin={handleTogglePin}
+            onToggleArchive={handleToggleArchive}
+            showArchived={showArchived}
+            onToggleShowArchived={() => setShowArchived((v) => !v)}
             onNewRun={openInlineNewTask}
             onAddWorkspace={handleAddWorkspace}
             onRemoveWorkspace={handleRemoveWorkspace}

@@ -90,6 +90,7 @@ export function RunThread({
   const [overviewDismissed, setOverviewDismissed] = useState(false)
   const [subPanelOpen, setSubPanelOpen] = useState(false)
   const [busyModeLocal, setBusyModeLocal] = useState<'steer' | 'queue'>(run.busy_mode === 'queue' ? 'queue' : 'steer')
+  const [loadedToolOutputs, setLoadedToolOutputs] = useState<Record<number, string>>({})
   const endRef = useRef<HTMLDivElement | null>(null)
   const activeSubagents = useMemo(() => subagents.filter((s) => s.status === 'running').length, [subagents])
   const showSubPanel = subPanelOpen || activeSubagents > 0
@@ -391,6 +392,8 @@ export function RunThread({
             }
             if (ev.type === 'tool.call' || ev.type === 'tool.result') {
               const info = summarizeToolEvent(ev)
+              const isOffloaded = ev.type === 'tool.result' && ev.payload.offloaded === true
+              const fullOutput = loadedToolOutputs[ev.seq]
               return (
                 <details key={ev.seq} className="ac-step-details">
                   <summary>
@@ -398,7 +401,25 @@ export function RunThread({
                     <span className="ac-step-tag">{info.badge}</span>
                     <span className="ac-step-title">{info.title}</span>
                   </summary>
-                  <pre className="ac-pre ac-step-json">{JSON.stringify(ev.payload, null, 2)}</pre>
+                  {isOffloaded && fullOutput === undefined && (
+                    <div style={{ margin: '6px 0' }}>
+                      <button
+                        type="button"
+                        className="ac-btn ac-btn-ghost ac-btn-xs"
+                        onClick={() => {
+                          void codeApi
+                            .getToolResult(run.id, ev.seq)
+                            .then((res) => setLoadedToolOutputs((prev) => ({ ...prev, [ev.seq]: res.output })))
+                            .catch(() => {})
+                        }}
+                      >
+                        Load full output
+                      </button>
+                    </div>
+                  )}
+                  <pre className="ac-pre ac-step-json">
+                    {fullOutput !== undefined ? fullOutput : JSON.stringify(ev.payload, null, 2)}
+                  </pre>
                 </details>
               )
             }

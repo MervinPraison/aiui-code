@@ -27,6 +27,9 @@ interface WorkspaceSidebarProps {
   onSelectRun: (runId: string, split: boolean) => void
   onDeleteRun: (runId: string) => Promise<void>
   onTogglePin?: (run: RunRecord) => Promise<void>
+  onToggleArchive?: (run: RunRecord) => Promise<void>
+  showArchived?: boolean
+  onToggleShowArchived?: () => void
   onNewRun: (workspaceId?: string) => void
   onAddWorkspace: (path: string) => Promise<void>
   onRemoveWorkspace: (workspaceId: string) => Promise<void>
@@ -59,6 +62,9 @@ export function WorkspaceSidebar({
   onSelectRun,
   onDeleteRun,
   onTogglePin,
+  onToggleArchive,
+  showArchived = false,
+  onToggleShowArchived,
   onNewRun,
   onAddWorkspace,
   onRemoveWorkspace,
@@ -241,7 +247,20 @@ export function WorkspaceSidebar({
       </nav>
 
       <div className="ac-ws-list">
-        <div className="ac-section-label">Projects</div>
+        <div className="ac-section-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span>Projects</span>
+          {onToggleShowArchived && (
+            <button
+              type="button"
+              className="ac-btn ac-btn-ghost ac-btn-xs"
+              style={{ fontSize: 10, padding: '1px 5px' }}
+              onClick={onToggleShowArchived}
+              title={showArchived ? 'Hide archived tasks' : 'Show archived tasks'}
+            >
+              {showArchived ? 'Hide archived' : 'Archived'}
+            </button>
+          )}
+        </div>
         {workspaces.length === 0 && (
           <div className="ac-empty-sm">
             No folders yet. Click <strong>Add Folder</strong> or run <code>aiui code serve --workspace .</code>.
@@ -356,6 +375,17 @@ export function WorkspaceSidebar({
                               onClick={() => void onTogglePin(run)}
                             >
                               <span style={{ fontSize: 10, fontWeight: 600 }}>P</span>
+                            </button>
+                          )}
+                          {onToggleArchive && (
+                            <button
+                              type="button"
+                              className={`ac-icon-btn ac-icon-btn-sm ${run.archived ? 'is-active' : ''}`}
+                              aria-label={run.archived ? `Unarchive ${run.title}` : `Archive ${run.title}`}
+                              title={run.archived ? 'Restore from archive' : 'Archive task'}
+                              onClick={() => void onToggleArchive(run)}
+                            >
+                              <span style={{ fontSize: 10, fontWeight: 600 }}>A</span>
                             </button>
                           )}
                           {activeRunId && activeRunId !== run.id && (

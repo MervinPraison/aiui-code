@@ -128,6 +128,60 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
             return JSONResponse({"error": str(exc)}, status_code=403)
         return JSONResponse({"workspace_id": ws_id, "files": files})
 
+    async def get_workspace_memory(request: Request) -> JSONResponse:
+        ws_id = request.path_params["ws_id"]
+        ws = svc.workspaces.get(ws_id)
+        if ws is None:
+            return JSONResponse({"error": "Workspace not found"}, status_code=404)
+        return JSONResponse(
+            {
+                "workspace_id": ws_id,
+                "index": svc.memory.load_index(ws.path),
+                "topics": svc.memory.list_topics(ws.path),
+            }
+        )
+
+    async def get_workspace_memory_topic(request: Request) -> JSONResponse:
+        ws_id = request.path_params["ws_id"]
+        topic = request.path_params["topic"]
+        ws = svc.workspaces.get(ws_id)
+        if ws is None:
+            return JSONResponse({"error": "Workspace not found"}, status_code=404)
+        try:
+            text = svc.memory.read_topic(ws.path, topic)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        if not text:
+            return JSONResponse({"error": f"Memory topic {topic!r} not found"}, status_code=404)
+        return JSONResponse({"workspace_id": ws_id, "topic": topic, "content": text})
+
+    async def put_workspace_memory_topic(request: Request) -> JSONResponse:
+        ws_id = request.path_params["ws_id"]
+        topic = request.path_params["topic"]
+        ws = svc.workspaces.get(ws_id)
+        if ws is None:
+            return JSONResponse({"error": "Workspace not found"}, status_code=404)
+        body = await _json_body(request)
+        content = str(body.get("content") or "").strip()
+        summary = str(body.get("summary") or topic).strip()
+        if not content:
+            return JSONResponse({"error": "Memory content is required"}, status_code=400)
+        try:
+            res = svc.memory.save_topic(ws.path, topic, summary, content)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return JSONResponse({"workspace_id": ws_id, **res})
+
+    async def get_tool_result(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        seq = int(request.path_params["seq"])
+        if svc.runner.get_run(run_id) is None:
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+        text = svc.persistence.read_tool_output(run_id, seq)
+        if text is None:
+            return JSONResponse({"error": "Offloaded tool output not found"}, status_code=404)
+        return JSONResponse({"run_id": run_id, "seq": seq, "output": text})
+
     async def list_runs(request: Request) -> JSONResponse:
         ws_id = request.query_params.get("workspace_id") or None
         include_archived = request.query_params.get("include_archived", "").lower() in {"1", "true", "yes"}
@@ -626,6 +680,9 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
         Route("/workspaces", add_workspace, methods=["POST"]),
         Route("/workspaces/{ws_id}", delete_workspace, methods=["DELETE"]),
         Route("/workspaces/{ws_id}/files", list_workspace_files, methods=["GET"]),
+        Route("/workspaces/{ws_id}/memory", get_workspace_memory, methods=["GET"]),
+        Route("/workspaces/{ws_id}/memory/{topic}", get_workspace_memory_topic, methods=["GET"]),
+        Route("/workspaces/{ws_id}/memory/{topic}", put_workspace_memory_topic, methods=["PUT"]),
         Route("/runs", list_runs, methods=["GET"]),
         Route("/runs", create_run, methods=["POST"]),
         Route("/search", search_runs, methods=["GET"]),
@@ -633,6 +690,7 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
         Route("/runs/{run_id}", patch_run, methods=["PATCH"]),
         Route("/runs/{run_id}", delete_run, methods=["DELETE"]),
         Route("/runs/{run_id}/read", post_mark_read, methods=["POST"]),
+        Route("/runs/{run_id}/tool-results/{seq:int}", get_tool_result, methods=["GET"]),
         Route("/runs/{run_id}/retry", retry_run, methods=["POST"]),
         Route("/runs/{run_id}/message", post_message, methods=["POST"]),
         Route("/runs/{run_id}/steer", post_steer, methods=["POST"]),

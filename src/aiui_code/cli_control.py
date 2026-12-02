@@ -708,6 +708,50 @@ def attach_control_commands(cli: typer.Typer) -> None:
         ]
         _emit(data, as_json, "\n".join(lines) or "(no matching runs)")
 
+    # --- Project Memory (MEMORY.md) ---
+    mem_app = typer.Typer(help="Inspect and update per-workspace MEMORY.md index & topic notes.", add_completion=False)
+    cli.add_typer(mem_app, name="memory")
+
+    @mem_app.command("list")
+    def mem_list(
+        workspace_id: str = typer.Argument(..., help="Workspace ID."),
+        url: Optional[str] = url_opt,
+        token: Optional[str] = token_opt,
+        as_json: bool = json_opt,
+    ) -> None:
+        """Show a workspace's MEMORY.md index and saved topics."""
+        client = _make_client(url, token)
+        data = _run_or_exit(lambda: client.list_memory(workspace_id))
+        _emit(data, as_json, data.get("index") or "(no project memory yet)")
+
+    @mem_app.command("read")
+    def mem_read(
+        workspace_id: str = typer.Argument(..., help="Workspace ID."),
+        topic: str = typer.Argument(..., help="Memory topic slug."),
+        url: Optional[str] = url_opt,
+        token: Optional[str] = token_opt,
+        as_json: bool = json_opt,
+    ) -> None:
+        """Read a saved project memory topic."""
+        client = _make_client(url, token)
+        data = _run_or_exit(lambda: client.read_memory(workspace_id, topic))
+        _emit(data, as_json, data.get("content") or "")
+
+    @mem_app.command("save")
+    def mem_save(
+        workspace_id: str = typer.Argument(..., help="Workspace ID."),
+        topic: str = typer.Argument(..., help="Memory topic slug (e.g. testing, architecture)."),
+        summary: str = typer.Option(..., "--summary", "-s", help="One-line summary for MEMORY.md."),
+        content: str = typer.Option(..., "--content", "-c", help="Markdown body for the topic file."),
+        url: Optional[str] = url_opt,
+        token: Optional[str] = token_opt,
+        as_json: bool = json_opt,
+    ) -> None:
+        """Save or update a workspace memory topic and refresh MEMORY.md."""
+        client = _make_client(url, token)
+        data = _run_or_exit(lambda: client.save_memory(workspace_id, topic, summary=summary, content=content))
+        _emit(data, as_json, f"Saved memory topic {data.get('topic')} ({data.get('path') or data.get('reason')})")
+
     # --- MCP Server (stdio) & Client Config ---
     @cli.command()
     def mcp(
