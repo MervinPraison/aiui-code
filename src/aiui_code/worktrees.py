@@ -48,6 +48,7 @@ class WorktreeService:
         if adapter is not None:
             wt_path = await asyncio.to_thread(adapter.create, safe_slug)
             resolved_wt = resolve_within_root(root, wt_path)
+            self._mark_no_spotlight(resolved_wt.parent)
             _, br_out, _ = await run_argv(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=resolved_wt)
             return WorktreeInfo(
                 slug=safe_slug,
@@ -59,6 +60,7 @@ class WorktreeService:
         # Clean fallback when praisonaiagents is not installed.
         wt_dir = resolve_within_root(root, Path(".praisonai") / "worktrees" / safe_slug)
         wt_dir.parent.mkdir(parents=True, exist_ok=True)
+        self._mark_no_spotlight(wt_dir.parent)
         branch = f"praisonai/{safe_slug}"
         if not wt_dir.exists():
             rc, _, err = await run_argv(
@@ -68,6 +70,16 @@ class WorktreeService:
             if rc != 0:
                 raise RuntimeError(f"git worktree add failed: {err.strip()}")
         return WorktreeInfo(slug=safe_slug, branch=branch, path=str(wt_dir), is_worktree=True)
+
+    @staticmethod
+    def _mark_no_spotlight(directory: Path) -> None:
+        """Drop ``.metadata_never_index`` so macOS Spotlight skips ephemeral git worktrees."""
+        try:
+            marker = directory / ".metadata_never_index"
+            if directory.is_dir() and not marker.exists():
+                marker.write_text("", encoding="utf-8")
+        except OSError:
+            pass
 
     async def discard(
         self,

@@ -691,6 +691,23 @@ def attach_control_commands(cli: typer.Typer) -> None:
         )
         _emit(data, as_json, f"Dispatched live UI control: {json.dumps(data.get('control', {}))}")
 
+    @cli.command("search")
+    def search_cmd(
+        query: str = typer.Argument(..., help="Full-text search query across all runs."),
+        limit: int = typer.Option(20, "--limit", "-n", help="Maximum runs to return."),
+        url: Optional[str] = url_opt,
+        token: Optional[str] = token_opt,
+        as_json: bool = json_opt,
+    ) -> None:
+        """Full-text search (SQLite FTS5) across active and persisted coding runs."""
+        client = _make_client(url, token)
+        data = _run_or_exit(lambda: client.search_runs(query, limit=limit))
+        lines = [
+            f"{r['id']}  [{r.get('status')}]  {r.get('workspace_name')}  {r.get('title')}"
+            for r in data.get("runs", [])
+        ]
+        _emit(data, as_json, "\n".join(lines) or "(no matching runs)")
+
     # --- MCP Server (stdio) & Client Config ---
     @cli.command()
     def mcp(

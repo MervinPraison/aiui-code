@@ -50,6 +50,27 @@ export const codeApi = {
     return fetchJson<{ runs: RunRecord[] }>(`${BASE}/runs${qs}`, { signal })
   },
 
+  searchRuns: (query: string, limit = 20, signal?: AbortSignal) =>
+    fetchJson<{ query: string; runs: RunRecord[] }>(
+      `${BASE}/search?q=${encodeURIComponent(query)}&limit=${limit}`,
+      { signal },
+    ),
+
+  markRead: (runId: string, seq?: number) =>
+    fetchJson<RunRecord>(`${BASE}/runs/${encodeURIComponent(runId)}/read`, {
+      method: 'POST',
+      body: seq === undefined ? {} : { seq },
+    }),
+
+  updateRun: (
+    runId: string,
+    patch: { is_pinned?: boolean; archived?: boolean; title?: string; auto_synthesize?: boolean },
+  ) =>
+    fetchJson<RunRecord>(`${BASE}/runs/${encodeURIComponent(runId)}`, {
+      method: 'PATCH',
+      body: patch,
+    }),
+
   getRun: (runId: string, signal?: AbortSignal) =>
     fetchJson<{ run: RunRecord; events: RunEvent[]; subagents?: SubagentRecord[]; queued?: QueuedMessageItem[] }>(
       `${BASE}/runs/${encodeURIComponent(runId)}`,

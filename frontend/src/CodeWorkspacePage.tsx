@@ -248,6 +248,12 @@ export function CodeWorkspacePage() {
       if (splitRunId === runId) setSplitRunId('')
     }
     setMobileTab('thread')
+    void codeApi.markRead(runId).then(() => runsData.refresh()).catch(() => {})
+  }
+
+  const handleTogglePin = async (run: RunRecord) => {
+    await codeApi.updateRun(run.id, { is_pinned: !run.is_pinned })
+    await runsData.refresh()
   }
 
   const handleDeleteRun = async (runId: string) => {
@@ -341,6 +347,7 @@ export function CodeWorkspacePage() {
             pendingApprovals={pendingCount}
             onSelectRun={handleSelectRun}
             onDeleteRun={handleDeleteRun}
+            onTogglePin={handleTogglePin}
             onNewRun={openInlineNewTask}
             onAddWorkspace={handleAddWorkspace}
             onRemoveWorkspace={handleRemoveWorkspace}

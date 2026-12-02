@@ -83,6 +83,12 @@ class RunRecord:
     total_subagents: int = 0
     busy_mode: str = "steer"
     queued_count: int = 0
+    is_pinned: bool = False
+    archived: bool = False
+    preview: str = ""
+    last_event_seq: int = 0
+    last_read_seq: int = 0
+    auto_synthesize: bool = True
     steering_queue: list[str] = field(default_factory=list)
     queued_messages: list[QueuedMessage] = field(default_factory=list)
 
@@ -90,6 +96,7 @@ class RunRecord:
         d = asdict(self)
         d.pop("steering_queue", None)
         d.pop("queued_messages", None)
+        d["unread"] = bool(self.last_event_seq > self.last_read_seq and self.last_event_seq > 0)
         return d
 
 
@@ -189,6 +196,8 @@ class LocalCodeRunner:
         checkpoints: CheckpointBridge,
         events: RunEventBus,
         approvals: ApprovalInbox,
+        persistence: Any = None,
+        memory: Any = None,
     ) -> None:
         self.workspaces = workspaces
         self.worktrees = worktrees
@@ -196,6 +205,8 @@ class LocalCodeRunner:
         self.checkpoints = checkpoints
         self.events = events
         self.approvals = approvals
+        self.persistence = persistence
+        self.memory = memory
         self._runs: dict[str, RunRecord] = {}
         self._tasks: dict[str, asyncio.Task[Any]] = {}
         self._cancel_flags: dict[str, asyncio.Event] = {}
@@ -205,16 +216,217 @@ class LocalCodeRunner:
         self._active_subagent_agents: dict[str, Any] = {}
         self._subagent_interrupt_controllers: dict[str, Any] = {}
         self._subagent_steering_queues: dict[str, list[str]] = {}
+        self._wakeup_counts: dict[str, int] = {}
         self._active_agents: dict[str, Any] = {}
         self._interrupt_controllers: dict[str, Any] = {}
         self._chdir_lock = asyncio.Lock()
+        self._restore_persisted()
 
-    def list_runs(self, *, workspace_id: str | None = None) -> list[dict[str, Any]]:
+    def _restore_persisted(self) -> None:
+        """Rehydrate persisted runs, sub-agents, follow-up queues, read receipts & events on boot."""
+        if self.persistence is None:
+            return
+        now = datetime.now(timezone.utc).isoformat()
+        for raw in self.persistence.load_runs():
+            try:
+                run_id = str(raw["id"])
+                status = str(raw.get("status") or "completed")
+                error = str(raw.get("error") or "")
+                reconciled = False
+                if status == "running":
+                    status = "interrupted"
+                    error = error or "Server restarted while task was running"
+                    reconciled = True
+                events = self.persistence.load_events(run_id)
+                max_seq = self.events.restore_history(run_id, events)
+                last_read = self.persistence.load_read_seq(run_id)
+                raw_queue = self.persistence.load_queue(run_id)
+                queued_objs = [
+                    QueuedMessage(
+                        id=str(q.get("id") or f"q_{uuid.uuid4().hex[:8]}"),
+                        text=str(q.get("text") or ""),
+                        line_comments=list(q.get("line_comments") or []),
+                        mode=q.get("mode"),
+                        sender=str(q.get("sender") or "user"),
+                        created_at=str(q.get("created_at") or now),
+                    )
+                    for q in raw_queue
+                    if isinstance(q, dict) and q.get("text")
+                ]
+                rec = RunRecord(
+                    id=run_id,
+                    workspace_id=str(raw.get("workspace_id") or ""),
+                    workspace_name=str(raw.get("workspace_name") or ""),
+                    workspace_path=str(raw.get("workspace_path") or ""),
+                    cwd=str(raw.get("cwd") or raw.get("workspace_path") or ""),
+                    engine=str(raw.get("engine") or "praisonai"),
+                    model=str(raw.get("model") or ""),
+                    mode=str(raw.get("mode") or "safe"),
+                    branch=str(raw.get("branch") or ""),
+                    worktree_slug=str(raw.get("worktree_slug") or ""),
+                    is_worktree=bool(raw.get("is_worktree", False)),
+                    title=str(raw.get("title") or run_id),
+                    status=status,
+                    created_at=str(raw.get("created_at") or now),
+                    updated_at=str(raw.get("updated_at") or now),
+                    additions=int(raw.get("additions") or 0),
+                    deletions=int(raw.get("deletions") or 0),
+                    changed_files=int(raw.get("changed_files") or 0),
+                    session_id=str(raw.get("session_id") or ""),
+                    error=error,
+                    subagent_mode=str(raw.get("subagent_mode") or "background"),
+                    busy_mode=str(raw.get("busy_mode") or "steer"),
+                    queued_count=len(queued_objs),
+                    is_pinned=bool(raw.get("is_pinned", False)),
+                    archived=bool(raw.get("archived", False)),
+                    preview=str(raw.get("preview") or ""),
+                    last_event_seq=int(raw.get("last_event_seq") or 0) or max_seq,
+                    last_read_seq=max(int(raw.get("last_read_seq") or 0), last_read),
+                    auto_synthesize=bool(raw.get("auto_synthesize", True)),
+                    queued_messages=queued_objs,
+                )
+                self._runs[run_id] = rec
+                self._cancel_flags[run_id] = asyncio.Event()
+                subs_map: dict[str, SubagentRecord] = {}
+                for sraw in self.persistence.load_subagents(run_id):
+                    if not isinstance(sraw, dict) or not sraw.get("id"):
+                        continue
+                    s_status = str(sraw.get("status") or "completed")
+                    if s_status == "running":
+                        s_status = "interrupted"
+                    sub = SubagentRecord(
+                        id=str(sraw["id"]),
+                        run_id=run_id,
+                        name=str(sraw.get("name") or "subagent"),
+                        task=str(sraw.get("task") or ""),
+                        mode=str(sraw.get("mode") or "background"),
+                        background=bool(sraw.get("background", True)),
+                        status=s_status,
+                        created_at=str(sraw.get("created_at") or now),
+                        updated_at=str(sraw.get("updated_at") or now),
+                        completed_at=str(sraw.get("completed_at") or ""),
+                        output=str(sraw.get("output") or ""),
+                        error=str(sraw.get("error") or ""),
+                        messages=list(sraw.get("messages") or []),
+                    )
+                    subs_map[sub.id] = sub
+                self._subagents[run_id] = subs_map
+                self._sync_subagent_counts(rec)
+                if reconciled:
+                    self._persist_run(rec)
+            except Exception:
+                continue
+
+    def _persist_run(self, rec: RunRecord, *, extra_search_text: str = "") -> None:
+        if self.persistence is None:
+            return
+        try:
+            self.persistence.save_run(rec.to_dict(), extra_search_text=extra_search_text)
+        except Exception:
+            pass
+
+    def _persist_subagents(self, rec: RunRecord) -> None:
+        if self.persistence is None:
+            return
+        try:
+            items = [s.to_dict(include_messages=True) for s in self._subagents.get(rec.id, {}).values()]
+            self.persistence.save_subagents(rec.id, items)
+            self.persistence.save_run(rec.to_dict())
+        except Exception:
+            pass
+
+    def _persist_queue(self, rec: RunRecord) -> None:
+        if self.persistence is None:
+            return
+        try:
+            self.persistence.save_queue(rec.id, [q.to_dict() for q in rec.queued_messages])
+            self.persistence.save_run(rec.to_dict())
+        except Exception:
+            pass
+
+    def _mark_event_seq(self, rec: RunRecord, ev: dict[str, Any]) -> None:
+        seq = int(ev.get("seq") or 0)
+        if seq > rec.last_event_seq:
+            rec.last_event_seq = seq
+
+    def list_runs(self, *, workspace_id: str | None = None, include_archived: bool = False) -> list[dict[str, Any]]:
         items = list(self._runs.values())
         if workspace_id:
             items = [r for r in items if r.workspace_id == workspace_id]
-        items.sort(key=lambda r: r.updated_at, reverse=True)
+        if not include_archived:
+            items = [r for r in items if not r.archived]
+        items.sort(key=lambda r: (r.is_pinned, r.updated_at), reverse=True)
         return [r.to_dict() for r in items]
+
+    def search_runs(self, query: str, *, include_archived: bool = False, limit: int = 20) -> list[dict[str, Any]]:
+        clean = (query or "").strip()
+        if not clean:
+            return self.list_runs(include_archived=include_archived)[:limit]
+        if self.persistence is not None:
+            raw_hits = self.persistence.search_runs(clean, limit=limit * 2)
+            out: list[dict[str, Any]] = []
+            seen: set[str] = set()
+            for item in raw_hits:
+                rid = str(item.get("id") or "")
+                if not rid or rid in seen:
+                    continue
+                live = self._runs.get(rid)
+                if live is None:
+                    continue
+                if not include_archived and live.archived:
+                    continue
+                seen.add(rid)
+                out.append(live.to_dict())
+                if len(out) >= limit:
+                    break
+            return out
+        low = clean.lower()
+        return [
+            r.to_dict()
+            for r in self._runs.values()
+            if (include_archived or not r.archived)
+            and (low in r.title.lower() or low in r.preview.lower() or low in r.workspace_name.lower() or low in r.branch.lower())
+        ][:limit]
+
+    def mark_read(self, run_id: str, *, seq: int | None = None) -> RunRecord:
+        rec = self._runs.get(run_id)
+        if rec is None:
+            raise KeyError(f"Unknown run: {run_id!r}")
+        target = rec.last_event_seq if seq is None else int(seq)
+        if target > rec.last_read_seq:
+            rec.last_read_seq = target
+        if self.persistence is not None:
+            try:
+                self.persistence.save_read_seq(run_id, rec.last_read_seq)
+            except Exception:
+                pass
+        self._persist_run(rec)
+        return rec
+
+    def update_run(
+        self,
+        run_id: str,
+        *,
+        is_pinned: bool | None = None,
+        archived: bool | None = None,
+        title: str | None = None,
+        auto_synthesize: bool | None = None,
+    ) -> RunRecord:
+        rec = self._runs.get(run_id)
+        if rec is None:
+            raise KeyError(f"Unknown run: {run_id!r}")
+        if is_pinned is not None:
+            rec.is_pinned = bool(is_pinned)
+        if archived is not None:
+            rec.archived = bool(archived)
+        if title is not None and title.strip():
+            rec.title = title.strip()[:80]
+        if auto_synthesize is not None:
+            rec.auto_synthesize = bool(auto_synthesize)
+        rec.updated_at = datetime.now(timezone.utc).isoformat()
+        self._persist_run(rec)
+        self.events.publish(run_id, "run.updated", rec.to_dict())
+        return rec
 
     def get_run(self, run_id: str) -> RunRecord | None:
         return self._runs.get(run_id)
@@ -284,8 +496,13 @@ class LocalCodeRunner:
         self._subagents[run_id] = {}
         self._cancel_flags[run_id] = asyncio.Event()
 
-        self.events.publish(run_id, "run.started", rec.to_dict())
-        self.events.publish(run_id, "message.user", {"text": clean_prompt})
+        ev1 = self.events.publish(run_id, "run.started", rec.to_dict())
+        ev2 = self.events.publish(run_id, "message.user", {"text": clean_prompt})
+        self._mark_event_seq(rec, ev1)
+        self._mark_event_seq(rec, ev2)
+        rec.last_read_seq = rec.last_event_seq
+        rec.preview = clean_prompt[:180]
+        self._persist_run(rec, extra_search_text=clean_prompt)
         self._launch_turn(rec, clean_prompt)
         return rec
 
@@ -394,6 +611,7 @@ class LocalCodeRunner:
     def _publish_queue(self, rec: RunRecord) -> None:
         rec.queued_count = len(rec.queued_messages)
         rec.updated_at = datetime.now(timezone.utc).isoformat()
+        self._persist_queue(rec)
         self.events.publish(
             rec.id,
             "queue.updated",
@@ -585,6 +803,11 @@ class LocalCodeRunner:
             st = self._subagent_tasks.pop(sub_id, None)
             if st is not None and not st.done():
                 st.cancel()
+        if self.persistence is not None:
+            try:
+                self.persistence.delete_run(run_id)
+            except Exception:
+                pass
         self.events.publish("_ui", "run.deleted", {"id": run_id})
         return True
 
@@ -650,7 +873,7 @@ class LocalCodeRunner:
         )
         self._subagents.setdefault(run_id, {})[sub_id] = sub
         self._sync_subagent_counts(rec)
-        self.events.publish(
+        ev_start = self.events.publish(
             run_id,
             "subagent.started",
             {
@@ -659,6 +882,8 @@ class LocalCodeRunner:
                 "total_subagents": rec.total_subagents,
             },
         )
+        self._mark_event_seq(rec, ev_start)
+        self._persist_subagents(rec)
         if use_bg:
             t = asyncio.create_task(self._execute_subagent_turn(rec, sub, clean_task), name=f"aiui-sub-{sub_id}")
             self._subagent_tasks[sub_id] = t
@@ -893,7 +1118,7 @@ class LocalCodeRunner:
                 sub.completed_at = now
                 self._sync_subagent_counts(rec)
                 await self._refresh_diff(rec)
-                self.events.publish(
+                ev_done = self.events.publish(
                     rec.id,
                     "subagent.completed",
                     {
@@ -902,13 +1127,16 @@ class LocalCodeRunner:
                         "total_subagents": rec.total_subagents,
                     },
                 )
+                self._mark_event_seq(rec, ev_done)
+                self._persist_subagents(rec)
+                self._schedule_manager_wakeup(rec, sub)
             except asyncio.CancelledError:
                 now = datetime.now(timezone.utc).isoformat()
                 sub.status = "cancelled"
                 sub.updated_at = now
                 sub.completed_at = now
                 self._sync_subagent_counts(rec)
-                self.events.publish(
+                ev_c = self.events.publish(
                     rec.id,
                     "subagent.cancelled",
                     {
@@ -917,6 +1145,8 @@ class LocalCodeRunner:
                         "total_subagents": rec.total_subagents,
                     },
                 )
+                self._mark_event_seq(rec, ev_c)
+                self._persist_subagents(rec)
                 raise
             except Exception as exc:
                 now = datetime.now(timezone.utc).isoformat()
@@ -926,7 +1156,7 @@ class LocalCodeRunner:
                 sub.updated_at = now
                 sub.completed_at = now
                 self._sync_subagent_counts(rec)
-                self.events.publish(
+                ev_f = self.events.publish(
                     rec.id,
                     "subagent.failed",
                     {
@@ -936,6 +1166,49 @@ class LocalCodeRunner:
                         "total_subagents": rec.total_subagents,
                     },
                 )
+                self._mark_event_seq(rec, ev_f)
+                self._persist_subagents(rec)
+                self._schedule_manager_wakeup(rec, sub)
+
+    def _schedule_manager_wakeup(self, rec: RunRecord, sub: SubagentRecord) -> None:
+        """Reactive Claude-Code-style ``task_notification`` wakeup when a background sub-agent finishes."""
+        if not sub.background or not rec.auto_synthesize:
+            return
+        # Keep deterministic mock tests unchanged unless explicitly requested via [AUTO_WAKE].
+        if rec.engine == "mock" and "[AUTO_WAKE]" not in sub.task and "[AUTO_WAKE]" not in rec.title:
+            return
+        count = self._wakeup_counts.get(rec.id, 0)
+        if count >= 12:
+            return
+        self._wakeup_counts[rec.id] = count + 1
+        summary = sub.output[:1200] if sub.status == "completed" else f"Error: {sub.error}"
+        wakeup_prompt = (
+            f"[task_notification] Background sub-agent '{sub.name}' ({sub.id}) {sub.status}.\n"
+            f"Delegated task: {sub.task}\n"
+            f"Result:\n{summary}\n\n"
+            "Synthesize this result clearly for the user and take any required follow-up step without re-spawning the same sub-agent."
+        )
+        ev = self.events.publish(
+            rec.id,
+            "subagent.wakeup",
+            {
+                "origin": "task_notification",
+                "subagent_id": sub.id,
+                "name": sub.name,
+                "status": sub.status,
+            },
+        )
+        self._mark_event_seq(rec, ev)
+        active = self._tasks.get(rec.id)
+        if active is not None and not active.done():
+            rec.queued_messages.append(QueuedMessage(id=f"q_{uuid.uuid4().hex[:8]}", text=wakeup_prompt, sender="task_notification"))
+            self._publish_queue(rec)
+            return
+        rec.status = "running"
+        rec.updated_at = datetime.now(timezone.utc).isoformat()
+        self._cancel_flags[rec.id] = asyncio.Event()
+        self._persist_run(rec)
+        self._launch_turn(rec, wakeup_prompt)
 
     async def retry_run(self, run_id: str) -> RunRecord:
         """Retry a failed or interrupted run using its latest user prompt."""
@@ -1014,27 +1287,36 @@ class LocalCodeRunner:
                     follow = await self._run_praisonai_engine(rec, steer_msg, agent_name, cancel, approval_backend)
                     reply = follow
 
-            self.events.publish(rec.id, "message.completed", {"text": reply})
+            ev_msg = self.events.publish(rec.id, "message.completed", {"text": reply})
+            self._mark_event_seq(rec, ev_msg)
+            if reply:
+                rec.preview = " ".join(reply.split())[:200]
             await self._refresh_diff(rec)
             if rec.queued_messages and not cancel.is_set():
                 # Drain the next queued follow-up task FIFO while keeping the run active.
+                self._persist_run(rec, extra_search_text=reply[:2000])
                 self._drain_next_queued(rec)
                 return
             rec.status = "completed"
             rec.updated_at = datetime.now(timezone.utc).isoformat()
-            self.events.publish(rec.id, "run.completed", rec.to_dict())
+            ev_done = self.events.publish(rec.id, "run.completed", rec.to_dict())
+            self._mark_event_seq(rec, ev_done)
+            self._persist_run(rec, extra_search_text=reply[:2000])
         except asyncio.CancelledError:
             if rec.status != "interrupted":
                 rec.status = "interrupted"
                 rec.updated_at = datetime.now(timezone.utc).isoformat()
-                self.events.publish(run_id := rec.id, "run.interrupted", rec.to_dict())
-                _ = run_id
+                ev_int = self.events.publish(rec.id, "run.interrupted", rec.to_dict())
+                self._mark_event_seq(rec, ev_int)
+                self._persist_run(rec)
         except Exception as exc:
             clean_err = _strip_ansi(str(exc)).strip()
             rec.status = "failed"
             rec.error = clean_err
             rec.updated_at = datetime.now(timezone.utc).isoformat()
-            self.events.publish(rec.id, "run.failed", {"error": clean_err, "run": rec.to_dict()})
+            ev_fail = self.events.publish(rec.id, "run.failed", {"error": clean_err, "run": rec.to_dict()})
+            self._mark_event_seq(rec, ev_fail)
+            self._persist_run(rec, extra_search_text=clean_err)
         finally:
             if registry is not None:
                 try:
@@ -1404,6 +1686,19 @@ class LocalCodeRunner:
                 return _json.dumps(sub.to_dict(include_messages=True))
 
             tools.extend([spawn_subagent, send_subagent_message, list_subagents, get_subagent_result])
+        if self.memory is not None:
+            def read_project_memory(topic: str) -> str:
+                """Read a saved project memory topic markdown file listed in MEMORY.md."""
+                text = self.memory.read_topic(rec.workspace_path, topic)
+                return text or f"No memory topic named {topic!r}."
+
+            def save_project_memory(topic: str, summary: str, content: str) -> str:
+                """Save a concise reusable project note (build/test command, convention, gotcha) to MEMORY.md + topic.md."""
+                import json as _json
+
+                return _json.dumps(self.memory.save_topic(rec.workspace_path, topic, summary, content))
+
+            tools.extend([read_project_memory, save_project_memory])
         return tools
 
     def _build_conversation_prompt(self, rec: RunRecord, prompt: str) -> str:
@@ -1467,11 +1762,17 @@ class LocalCodeRunner:
                 "sub-agents are running are forwarded automatically, and you can also inspect or coordinate with "
                 "list_subagents(), get_subagent_result(subagent_id), and send_subagent_message(subagent_id, message)."
             )
+            mem_index = self.memory.load_index(rec.workspace_path) if self.memory is not None else ""
+            mem_block = (
+                f"\n\nWorkspace MEMORY.md index (call read_project_memory(topic) for details or save_project_memory to record durable repo conventions):\n{mem_index}"
+                if mem_index
+                else ""
+            )
             instructions = (
                 f"You are PraisonAI Code operating inside workspace directory: {rec.cwd}. "
                 f"Branch: {rec.branch or 'default'}. {mode_rule} {sub_rule} "
                 "Always use the provided workspace tools (list_workspace_files, read_workspace_file, search_workspace_files) "
-                "to inspect real files instead of guessing."
+                f"to inspect real files instead of guessing.{mem_block}"
             )
             kwargs: dict[str, Any] = {
                 "name": agent_name,

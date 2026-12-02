@@ -22,7 +22,17 @@ class CodeClientError(RuntimeError):
 
 
 def resolve_base_url(url: str | None = None) -> str:
-    raw = (url or os.environ.get("AIUI_CODE_URL") or DEFAULT_URL).strip().rstrip("/")
+    explicit = (url or os.environ.get("AIUI_CODE_URL") or "").strip()
+    if not explicit:
+        try:
+            from praisonaiui.live_registry import discover_live_sessions
+
+            live = discover_live_sessions(kind="aiui-code")
+            if live and live[0].get("url"):
+                explicit = str(live[0]["url"]).strip()
+        except Exception:
+            explicit = ""
+    raw = (explicit or DEFAULT_URL).rstrip("/")
     parsed = urllib.parse.urlparse(raw)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise ValueError(f"Invalid aiui-code server URL: {raw!r} (must be http:// or https://)")
@@ -126,8 +136,43 @@ class CodeClient:
         )
 
     # --- Runs & Live Control ---
-    def list_runs(self, *, workspace_id: str | None = None) -> dict[str, Any]:
-        return self._request("GET", "/runs", query={"workspace_id": workspace_id})
+    def list_runs(self, *, workspace_id: str | None = None, include_archived: bool = False) -> dict[str, Any]:
+        q: dict[str, Any] = {"workspace_id": workspace_id}
+        if include_archived:
+            q["include_archived"] = "1"
+        return self._request("GET", "/runs", query=q)
+
+    def search_runs(self, query: str, *, limit: int = 20, include_archived: bool = False) -> dict[str, Any]:
+        q: dict[str, Any] = {"q": query, "limit": limit}
+        if include_archived:
+            q["include_archived"] = "1"
+        return self._request("GET", "/search", query=q)
+
+    def mark_read(self, run_id: str, *, seq: int | None = None) -> dict[str, Any]:
+        body: dict[str, Any] = {}
+        if seq is not None:
+            body["seq"] = seq
+        return self._request("POST", f"/runs/{urllib.parse.quote(run_id, safe='')}/read", body=body)
+
+    def update_run(
+        self,
+        run_id: str,
+        *,
+        is_pinned: bool | None = None,
+        archived: bool | None = None,
+        title: str | None = None,
+        auto_synthesize: bool | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {}
+        if is_pinned is not None:
+            body["is_pinned"] = is_pinned
+        if archived is not None:
+            body["archived"] = archived
+        if title is not None:
+            body["title"] = title
+        if auto_synthesize is not None:
+            body["auto_synthesize"] = auto_synthesize
+        return self._request("PATCH", f"/runs/{urllib.parse.quote(run_id, safe='')}", body=body)
 
     def start_run(
         self,

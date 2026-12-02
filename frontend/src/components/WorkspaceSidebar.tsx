@@ -1,5 +1,6 @@
-import { useState, type MouseEvent } from 'react'
+import { useEffect, useState, type MouseEvent } from 'react'
 import sdk, { useThemeMode } from '@aiui/sdk'
+import { codeApi } from '../api'
 import { useCodeChrome } from '../chromeContext'
 import type { RunRecord, WorkspaceRecord } from '../types'
 import {
@@ -25,6 +26,7 @@ interface WorkspaceSidebarProps {
   pendingApprovals: number
   onSelectRun: (runId: string, split: boolean) => void
   onDeleteRun: (runId: string) => Promise<void>
+  onTogglePin?: (run: RunRecord) => Promise<void>
   onNewRun: (workspaceId?: string) => void
   onAddWorkspace: (path: string) => Promise<void>
   onRemoveWorkspace: (workspaceId: string) => Promise<void>
@@ -56,6 +58,7 @@ export function WorkspaceSidebar({
   pendingApprovals,
   onSelectRun,
   onDeleteRun,
+  onTogglePin,
   onNewRun,
   onAddWorkspace,
   onRemoveWorkspace,
@@ -68,9 +71,29 @@ export function WorkspaceSidebar({
   const [folderPath, setFolderPath] = useState('')
   const [filter, setFilter] = useState('')
   const [showFilter, setShowFilter] = useState(false)
+  const [ftsHits, setFtsHits] = useState<Set<string> | null>(null)
   const [err, setErr] = useState('')
   const themeMode = useThemeMode()
   const isDark = themeMode === 'dark'
+
+  useEffect(() => {
+    const qTrim = filter.trim()
+    if (!qTrim) {
+      setFtsHits(null)
+      return
+    }
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      void codeApi
+        .searchRuns(qTrim, 50, controller.signal)
+        .then((res) => setFtsHits(new Set(res.runs.map((r) => r.id))))
+        .catch(() => {})
+    }, 160)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [filter])
 
   const toggleTheme = () => {
     if (sdk.SDK_FEATURES?.includes('theme-control') && typeof sdk.toggleThemeMode === 'function') {
@@ -176,16 +199,16 @@ export function WorkspaceSidebar({
           </button>
         )}
 
-        {(showFilter || runs.length > 4) && (
+        {(showFilter || runs.length > 3) && (
           <div className="ac-filter-wrap">
             <IconSearch size={13} className="ac-filter-icon" />
             <input
               type="search"
               className="ac-filter-input"
-              placeholder="Filter tasks…"
+              placeholder="Search tasks & replies…"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
-              aria-label="Filter tasks"
+              aria-label="Search tasks"
             />
           </div>
         )}
@@ -228,7 +251,12 @@ export function WorkspaceSidebar({
           const wsRuns = runs.filter(
             (r) =>
               r.workspace_id === ws.id &&
-              (!q || r.title.toLowerCase().includes(q) || r.branch.toLowerCase().includes(q)),
+              (!q ||
+                (ftsHits !== null
+                  ? ftsHits.has(r.id)
+                  : r.title.toLowerCase().includes(q) ||
+                    r.branch.toLowerCase().includes(q) ||
+                    (r.preview || '').toLowerCase().includes(q))),
           )
           return (
             <section key={ws.id} className="ac-ws-group">
@@ -284,6 +312,18 @@ export function WorkspaceSidebar({
                           <div className="ac-run-row">
                             <span className={`ac-dot ac-dot-${run.status}`} aria-hidden="true" />
                             <span className="ac-run-title">{run.title}</span>
+                            {run.unread && !isActive && (
+                              <span
+                                className="ac-unread-dot"
+                                title="Unread updates"
+                                aria-label="Unread updates"
+                              />
+                            )}
+                            {run.is_pinned && (
+                              <span className="ac-pin-tag" title="Pinned">
+                                Pin
+                              </span>
+                            )}
                             {(run.active_subagents ?? 0) > 0 && (
                               <span
                                 className="ac-run-subbadge"
@@ -307,6 +347,17 @@ export function WorkspaceSidebar({
                           )}
                         </button>
                         <div className="ac-run-hover-actions">
+                          {onTogglePin && (
+                            <button
+                              type="button"
+                              className={`ac-icon-btn ac-icon-btn-sm ${run.is_pinned ? 'is-active' : ''}`}
+                              aria-label={run.is_pinned ? `Unpin ${run.title}` : `Pin ${run.title}`}
+                              title={run.is_pinned ? 'Unpin' : 'Pin to top'}
+                              onClick={() => void onTogglePin(run)}
+                            >
+                              <span style={{ fontSize: 10, fontWeight: 600 }}>P</span>
+                            </button>
+                          )}
                           {activeRunId && activeRunId !== run.id && (
                             <button
                               type="button"

@@ -115,8 +115,26 @@ def build_cli(code_plugin: CodePlugin | None = None):
             enable_terminal=enable_terminal,
             code_plugin=code_plugin,
         )
+        live_reg = None
+        try:
+            from praisonaiui.live_registry import LiveSessionRegistry
+
+            live_reg = LiveSessionRegistry()
+            live_reg.register(
+                kind="aiui-code",
+                url=f"http://{host}:{port}",
+                mcp_url=f"http://{host}:{port}/api/plugins/code/mcp",
+                workspaces=[str(p.expanduser().resolve()) for p in roots],
+                status="running",
+            )
+        except Exception:
+            live_reg = None
         typer.echo(f"PraisonAI Code Web UI → http://{host}:{port}/code")
-        uvicorn.run(app, host=host, port=port)
+        try:
+            uvicorn.run(app, host=host, port=port)
+        finally:
+            if live_reg is not None:
+                live_reg.unregister()
 
     @cli.command()
     def engines() -> None:

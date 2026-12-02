@@ -425,6 +425,21 @@ export function RunThread({
                 </button>
               )
             }
+            if (ev.type === 'subagent.wakeup') {
+              const sname = String(ev.payload.name || 'sub-agent')
+              const st = String(ev.payload.status || 'completed')
+              return (
+                <button
+                  key={ev.seq}
+                  type="button"
+                  className="ac-step-inline ac-step-clickable"
+                  onClick={() => setSubPanelOpen(true)}
+                >
+                  <span className="ac-step-tag">Auto-wakeup</span>
+                  <span>Synthesizing {st} result from sub-agent &ldquo;{sname}&rdquo;…</span>
+                </button>
+              )
+            }
             if (ev.type === 'subagent.steered') {
               const count = Number(ev.payload.forwarded_count || 0)
               const names = Array.isArray(ev.payload.names) ? (ev.payload.names as string[]).join(', ') : ''

@@ -80,6 +80,25 @@ MCP_TOOLS: list[dict[str, Any]] = [
         ),
     },
     {
+        "name": "code_search_runs",
+        "description": "Full-text search (SQLite FTS5) across persisted and active coding runs by title, prompt, reply, workspace, or branch.",
+        "inputSchema": _obj_schema(
+            {
+                "query": {"type": "string", "description": "Search query."},
+                "limit": {"type": "integer", "description": "Max results (default 20)."},
+            },
+            required=["query"],
+        ),
+    },
+    {
+        "name": "code_mark_read",
+        "description": "Mark a run as read (clears unread sidebar badge).",
+        "inputSchema": _obj_schema(
+            {"run_id": {"type": "string", "description": "Run ID."}},
+            required=["run_id"],
+        ),
+    },
+    {
         "name": "code_start_run",
         "description": "Start a new coding agent run inside a workspace (optionally in an isolated git worktree).",
         "inputSchema": _obj_schema(
@@ -570,6 +589,10 @@ def _dispatch_client_tool(client: CodeClient, name: str, args: dict[str, Any]) -
         return client.list_files(str(args["workspace_id"]), rel_dir=str(args.get("dir") or "."))
     if name == "code_list_runs":
         return client.list_runs(workspace_id=args.get("workspace_id"))
+    if name == "code_search_runs":
+        return client.search_runs(str(args["query"]), limit=int(args.get("limit") or 20))
+    if name == "code_mark_read":
+        return client.mark_read(str(args["run_id"]))
     if name == "code_start_run":
         return client.start_run(
             workspace_id=str(args["workspace_id"]),
@@ -717,6 +740,11 @@ async def _dispatch_service_tool(svc: Any, name: str, args: dict[str, Any]) -> A
         return {"workspace_id": ws_id, "files": svc.workspaces.list_files(ws_id, rel_dir=str(args.get("dir") or "."))}
     if name == "code_list_runs":
         return {"runs": svc.runner.list_runs(workspace_id=args.get("workspace_id") or None)}
+    if name == "code_search_runs":
+        q = str(args["query"])
+        return {"query": q, "runs": svc.runner.search_runs(q, limit=int(args.get("limit") or 20))}
+    if name == "code_mark_read":
+        return svc.runner.mark_read(str(args["run_id"])).to_dict()
     if name == "code_start_run":
         rec = await svc.runner.start_run(
             workspace_id=str(args["workspace_id"]),

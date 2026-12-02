@@ -60,6 +60,13 @@ export interface RunRecord {
   total_subagents?: number
   busy_mode?: 'steer' | 'queue'
   queued_count?: number
+  is_pinned?: boolean
+  archived?: boolean
+  preview?: string
+  last_event_seq?: number
+  last_read_seq?: number
+  unread?: boolean
+  auto_synthesize?: boolean
   branch: string
   worktree_slug: string
   is_worktree: boolean

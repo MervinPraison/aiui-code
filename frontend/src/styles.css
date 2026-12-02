@@ -2406,3 +2406,22 @@
   flex-shrink: 0;
   margin-right: 0.2rem;
 }
+
+/* Unread dot & pin indicator (Codex/Antigravity parity) */
+.ac-unread-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--primary, #3b82f6);
+  flex-shrink: 0;
+}
+
+.ac-pin-tag {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--primary, #3b82f6) 14%, transparent);
+  color: var(--primary, #3b82f6);
+  flex-shrink: 0;
+}

@@ -15,10 +15,12 @@ from aiui_code.approvals import ApprovalInbox
 from aiui_code.checkpoints import CheckpointBridge
 from aiui_code.events import RunEventBus
 from aiui_code.git_diff import GitDiffService
+from aiui_code.memory import ProjectMemoryStore
+from aiui_code.persistence import CodePersistence
 from aiui_code.pty_service import PtySessionManager
 from aiui_code.runner import LocalCodeRunner, probe_engines
 from aiui_code.security import SecurityError
-from aiui_code.workspaces import WorkspaceRegistry
+from aiui_code.workspaces import WorkspaceRegistry, default_state_dir
 from aiui_code.worktrees import WorktreeService
 
 
@@ -32,8 +34,11 @@ class CodeServiceContainer:
         allow_web_add: bool = True,
         enable_terminal: bool = False,
     ) -> None:
-        self.events = RunEventBus()
-        self.workspaces = WorkspaceRegistry(state_dir=state_dir, allow_web_add=allow_web_add)
+        resolved_dir = state_dir if state_dir is not None else default_state_dir()
+        self.persistence = CodePersistence(resolved_dir)
+        self.memory = ProjectMemoryStore(resolved_dir)
+        self.events = RunEventBus(persistence=self.persistence)
+        self.workspaces = WorkspaceRegistry(state_dir=resolved_dir, allow_web_add=allow_web_add)
         self.worktrees = WorktreeService()
         self.diffs = GitDiffService()
         self.checkpoints = CheckpointBridge()
@@ -45,6 +50,8 @@ class CodeServiceContainer:
             checkpoints=self.checkpoints,
             events=self.events,
             approvals=self.approvals,
+            persistence=self.persistence,
+            memory=self.memory,
         )
         self.pty = PtySessionManager(enabled=enable_terminal)
 
@@ -123,7 +130,43 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
 
     async def list_runs(request: Request) -> JSONResponse:
         ws_id = request.query_params.get("workspace_id") or None
-        return JSONResponse({"runs": svc.runner.list_runs(workspace_id=ws_id)})
+        include_archived = request.query_params.get("include_archived", "").lower() in {"1", "true", "yes"}
+        return JSONResponse({"runs": svc.runner.list_runs(workspace_id=ws_id, include_archived=include_archived)})
+
+    async def search_runs(request: Request) -> JSONResponse:
+        q = request.query_params.get("q", "")
+        include_archived = request.query_params.get("include_archived", "").lower() in {"1", "true", "yes"}
+        try:
+            limit = max(1, min(int(request.query_params.get("limit", "20")), 100))
+        except ValueError:
+            limit = 20
+        return JSONResponse({"query": q, "runs": svc.runner.search_runs(q, include_archived=include_archived, limit=limit)})
+
+    async def patch_run(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        body = await _json_body(request)
+        try:
+            rec = svc.runner.update_run(
+                run_id,
+                is_pinned=body.get("is_pinned") if "is_pinned" in body else None,
+                archived=body.get("archived") if "archived" in body else None,
+                title=str(body["title"]) if "title" in body and body["title"] is not None else None,
+                auto_synthesize=body.get("auto_synthesize") if "auto_synthesize" in body else None,
+            )
+        except KeyError:
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+        return JSONResponse(rec.to_dict())
+
+    async def post_mark_read(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        body = await _json_body(request)
+        raw_seq = body.get("seq")
+        seq = int(raw_seq) if isinstance(raw_seq, int) else None
+        try:
+            rec = svc.runner.mark_read(run_id, seq=seq)
+        except KeyError:
+            return JSONResponse({"error": "Run not found"}, status_code=404)
+        return JSONResponse(rec.to_dict())
 
     async def create_run(request: Request) -> JSONResponse:
         body = await _json_body(request)
@@ -585,8 +628,11 @@ def build_routes(svc: CodeServiceContainer) -> list[BaseRoute]:
         Route("/workspaces/{ws_id}/files", list_workspace_files, methods=["GET"]),
         Route("/runs", list_runs, methods=["GET"]),
         Route("/runs", create_run, methods=["POST"]),
+        Route("/search", search_runs, methods=["GET"]),
         Route("/runs/{run_id}", get_run, methods=["GET"]),
+        Route("/runs/{run_id}", patch_run, methods=["PATCH"]),
         Route("/runs/{run_id}", delete_run, methods=["DELETE"]),
+        Route("/runs/{run_id}/read", post_mark_read, methods=["POST"]),
         Route("/runs/{run_id}/retry", retry_run, methods=["POST"]),
         Route("/runs/{run_id}/message", post_message, methods=["POST"]),
         Route("/runs/{run_id}/steer", post_steer, methods=["POST"]),
