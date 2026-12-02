@@ -118,15 +118,20 @@ class CodePersistence:
         self._store.delete(f"receipt:{run_id}")
 
     def search_runs(self, query: str, *, limit: int = 20) -> list[dict[str, Any]]:
-        if hasattr(self._store, "search"):
-            hits = self._store.search(query, prefix="run:", limit=limit)
-            return [v for _, v in hits if isinstance(v, dict)]
-        tokens = [t.lower() for t in re.findall(r"[A-Za-z0-9_]+", query or "")]
-        runs = self.load_runs()
+        raw = (query or "").strip()
+        if not raw:
+            return self.load_runs()[:limit]
+        tokens = [t.lower() for t in re.findall(r"[A-Za-z0-9_]+", raw)]
         if not tokens:
-            return runs[:limit]
+            # Non-empty punctuation-only query: literal substring match instead of returning all runs.
+            needle = raw.lower()
+            matched = [r for r in self.load_runs() if needle in json.dumps(r).lower()]
+            return matched[:limit]
+        if hasattr(self._store, "search"):
+            hits = self._store.search(raw, prefix="run:", limit=limit)
+            return [v for _, v in hits if isinstance(v, dict)]
         matched = []
-        for r in runs:
+        for r in self.load_runs():
             hay = json.dumps(r).lower()
             if all(t in hay for t in tokens):
                 matched.append(r)
