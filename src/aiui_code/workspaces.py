@@ -196,6 +196,32 @@ class WorkspaceRegistry:
             "build",
         }
         skip_files = {".DS_Store", ".coverage", ".env"}
+        skip_exts = {
+            ".pyc",
+            ".pyo",
+            ".db",
+            ".db-wal",
+            ".db-shm",
+            ".sqlite",
+            ".sqlite3",
+            ".so",
+            ".dylib",
+            ".dll",
+            ".exe",
+            ".png",
+            ".jpg",
+            ".jpeg",
+            ".gif",
+            ".webp",
+            ".ico",
+            ".pdf",
+            ".zip",
+            ".tar",
+            ".gz",
+            ".woff",
+            ".woff2",
+            ".ttf",
+        }
         results: list[dict[str, Any]] = []
         for cur_root, dirs, files in os.walk(base):
             dirs[:] = sorted(
@@ -208,7 +234,7 @@ class WorkspaceRegistry:
                     for f in files
                     if f not in skip_files
                     and not f.startswith(".env.")
-                    and not f.endswith(".pyc")
+                    and Path(f).suffix.lower() not in skip_exts
                 ),
                 key=lambda f: (f.startswith("."), f.lower()),
             )

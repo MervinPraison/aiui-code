@@ -516,6 +516,23 @@ export function RunThread({
             </div>
           )}
 
+          {run.status === 'interrupted' && (
+            <div className="ac-banner ac-banner-interrupted" role="status">
+              <div>
+                <strong>Task interrupted</strong>
+                <span> — {run.error || 'Stopped before completion'}</span>
+              </div>
+              <button
+                type="button"
+                className="ac-btn ac-btn-primary ac-btn-xs"
+                disabled={busy}
+                onClick={() => void handleRetry()}
+              >
+                Retry Task
+              </button>
+            </div>
+          )}
+
           {streamingText && (
             <article className="ac-prose-assistant is-streaming" data-testid="streaming-message">
               <Markdown>{streamingText}</Markdown>

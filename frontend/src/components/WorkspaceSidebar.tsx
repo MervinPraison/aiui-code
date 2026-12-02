@@ -4,12 +4,15 @@ import { codeApi } from '../api'
 import { useCodeChrome } from '../chromeContext'
 import type { RunRecord, WorkspaceRecord } from '../types'
 import {
+  IconArchive,
+  IconArchiveRestore,
   IconClose,
   IconFolder,
   IconFolderPlus,
   IconInbox,
   IconMoon,
   IconPanelLeft,
+  IconPin,
   IconPlus,
   IconSearch,
   IconSplit,
@@ -205,7 +208,7 @@ export function WorkspaceSidebar({
           </button>
         )}
 
-        {(showFilter || runs.length > 3) && (
+        {(showFilter || runs.length > 0) && (
           <div className="ac-filter-wrap">
             <IconSearch size={13} className="ac-filter-icon" />
             <input
@@ -324,7 +327,7 @@ export function WorkspaceSidebar({
                       <li key={run.id} className="ac-run-li">
                         <button
                           type="button"
-                          className={`ac-run-item ${isActive ? 'is-active' : ''} ${isSplit ? 'is-split' : ''}`}
+                          className={`ac-run-item ${isActive ? 'is-active' : ''} ${isSplit ? 'is-split' : ''} ${run.archived ? 'is-archived' : ''}`}
                           title="Click to open · Cmd/Ctrl-click to compare side-by-side"
                           onClick={(e: MouseEvent) => onSelectRun(run.id, e.metaKey || e.ctrlKey)}
                         >
@@ -341,6 +344,11 @@ export function WorkspaceSidebar({
                             {run.is_pinned && (
                               <span className="ac-pin-tag" title="Pinned">
                                 Pin
+                              </span>
+                            )}
+                            {run.archived && (
+                              <span className="ac-archived-tag" title="Archived">
+                                Archived
                               </span>
                             )}
                             {(run.active_subagents ?? 0) > 0 && (
@@ -374,7 +382,7 @@ export function WorkspaceSidebar({
                               title={run.is_pinned ? 'Unpin' : 'Pin to top'}
                               onClick={() => void onTogglePin(run)}
                             >
-                              <span style={{ fontSize: 10, fontWeight: 600 }}>P</span>
+                              <IconPin size={13} />
                             </button>
                           )}
                           {onToggleArchive && (
@@ -385,7 +393,7 @@ export function WorkspaceSidebar({
                               title={run.archived ? 'Restore from archive' : 'Archive task'}
                               onClick={() => void onToggleArchive(run)}
                             >
-                              <span style={{ fontSize: 10, fontWeight: 600 }}>A</span>
+                              {run.archived ? <IconArchiveRestore size={13} /> : <IconArchive size={13} />}
                             </button>
                           )}
                           {activeRunId && activeRunId !== run.id && (

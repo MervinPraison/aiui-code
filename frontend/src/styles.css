@@ -456,7 +456,14 @@
   pointer-events: auto;
 }
 
-.ac-run-li:hover .ac-run-age {
+.ac-run-li:hover .ac-run-age,
+.ac-run-li:focus-within .ac-run-age,
+.ac-run-li:hover .ac-pin-tag,
+.ac-run-li:focus-within .ac-pin-tag,
+.ac-run-li:hover .ac-archived-tag,
+.ac-run-li:focus-within .ac-archived-tag,
+.ac-run-li:hover .ac-unread-dot,
+.ac-run-li:focus-within .ac-unread-dot {
   opacity: 0;
 }
 
@@ -2424,4 +2431,25 @@
   background: color-mix(in srgb, var(--primary, #3b82f6) 14%, transparent);
   color: var(--primary, #3b82f6);
   flex-shrink: 0;
+}
+
+.ac-archived-tag {
+  font-size: 10px;
+  font-weight: 500;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--muted-foreground, #888) 14%, transparent);
+  color: var(--muted-foreground, #888);
+  flex-shrink: 0;
+}
+
+.ac-run-item.is-archived {
+  opacity: 0.72;
+}
+
+.ac-banner-interrupted {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
 }

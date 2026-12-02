@@ -421,9 +421,9 @@ class LocalCodeRunner:
             rec.archived = bool(archived)
         if title is not None and title.strip():
             rec.title = title.strip()[:80]
+            rec.updated_at = datetime.now(timezone.utc).isoformat()
         if auto_synthesize is not None:
             rec.auto_synthesize = bool(auto_synthesize)
-        rec.updated_at = datetime.now(timezone.utc).isoformat()
         self._persist_run(rec)
         self.events.publish(run_id, "run.updated", rec.to_dict())
         return rec

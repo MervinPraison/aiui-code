@@ -176,3 +176,41 @@ def test_project_memory_index_and_temp_exclusion(tmp_path: Path, monkeypatch):
         ).json()
         assert mcp["result"]["isError"] is False
         assert "conventions" in mcp["result"]["structuredContent"]["topics"]
+
+
+def test_pin_preserves_updated_at_and_binary_files_filtered(tmp_path: Path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "knowledge.db").write_bytes(b"SQLite format 3\x00")
+    (repo / "logo.png").write_bytes(b"\x89PNG\r\n")
+    (repo / "notes.md").write_text("# Notes\n", encoding="utf-8")
+
+    state_dir = tmp_path / "state_meta"
+    plugin = CodePlugin(state_dir=state_dir, allow_web_add=True)
+    app = create_code_app(workspaces=[repo], host="127.0.0.1", code_plugin=plugin)
+    with TestClient(app) as client:
+        ws_id = client.get("/api/plugins/code/workspaces").json()["workspaces"][0]["id"]
+        files = client.get(f"/api/plugins/code/workspaces/{ws_id}/files").json()["files"]
+        names = {f["name"] for f in files}
+        assert "notes.md" in names
+        assert "knowledge.db" not in names
+        assert "logo.png" not in names
+
+        created = client.post(
+            "/api/plugins/code/runs",
+            json={"workspace_id": ws_id, "prompt": "Check metadata timestamp", "engine": "mock", "worktree": False},
+        ).json()
+        run_id = created["id"]
+        for _ in range(40):
+            cur = client.get(f"/api/plugins/code/runs/{run_id}").json()["run"]
+            if cur["status"] in {"completed", "failed"}:
+                break
+            time.sleep(0.05)
+        before_ts = client.get(f"/api/plugins/code/runs/{run_id}").json()["run"]["updated_at"]
+        time.sleep(0.02)
+        patched = client.patch(f"/api/plugins/code/runs/{run_id}", json={"is_pinned": True}).json()
+        assert patched["is_pinned"] is True
+        assert patched["updated_at"] == before_ts
+
+        # Punctuation-only search must not return unrelated runs.
+        assert client.get("/api/plugins/code/search", params={"q": "???"}).json()["runs"] == []
