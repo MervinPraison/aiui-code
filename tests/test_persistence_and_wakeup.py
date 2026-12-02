@@ -214,3 +214,47 @@ def test_pin_preserves_updated_at_and_binary_files_filtered(tmp_path: Path):
 
         # Punctuation-only search must not return unrelated runs.
         assert client.get("/api/plugins/code/search", params={"q": "???"}).json()["runs"] == []
+
+
+def test_frozen_memory_snapshot_per_run_preserves_prompt_cache(tmp_path: Path, monkeypatch):
+    import aiui_code.memory as mem_mod
+
+    monkeypatch.setattr(mem_mod, "_is_ephemeral_path", lambda _p: False)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "app.py").write_text("print('ok')\n", encoding="utf-8")
+    plugin = CodePlugin(state_dir=tmp_path / "state_snap", allow_web_add=True)
+    app = create_code_app(workspaces=[repo], host="127.0.0.1", code_plugin=plugin)
+    with TestClient(app) as client:
+        ws_id = client.get("/api/plugins/code/workspaces").json()["workspaces"][0]["id"]
+        client.put(
+            f"/api/plugins/code/workspaces/{ws_id}/memory/build",
+            json={"summary": "Initial build note", "content": "Use pytest"},
+        )
+        run1 = client.post(
+            "/api/plugins/code/runs",
+            json={"workspace_id": ws_id, "prompt": "First task", "engine": "mock", "worktree": False},
+        ).json()
+        rec1 = plugin.services.runner.get_run(run1["id"])
+        assert rec1 is not None
+        snap_before = plugin.services.runner._get_memory_snapshot(rec1)
+        assert "Initial build note" in snap_before
+
+        # Mid-run save writes to disk immediately, but active run keeps its frozen snapshot.
+        client.put(
+            f"/api/plugins/code/workspaces/{ws_id}/memory/deploy",
+            json={"summary": "Mid-run deploy note", "content": "Use twine"},
+        )
+        assert plugin.services.runner._get_memory_snapshot(rec1) == snap_before
+        assert "Mid-run deploy note" not in plugin.services.runner._get_memory_snapshot(rec1)
+
+        # New run sees the freshly saved memory on startup.
+        run2 = client.post(
+            "/api/plugins/code/runs",
+            json={"workspace_id": ws_id, "prompt": "Second task", "engine": "mock", "worktree": False},
+        ).json()
+        rec2 = plugin.services.runner.get_run(run2["id"])
+        assert rec2 is not None
+        snap_new = plugin.services.runner._get_memory_snapshot(rec2)
+        assert "Mid-run deploy note" in snap_new
+        assert "memory_snapshot" not in rec2.to_dict()

@@ -89,11 +89,13 @@ class RunRecord:
     last_event_seq: int = 0
     last_read_seq: int = 0
     auto_synthesize: bool = True
+    memory_snapshot: str | None = None
     steering_queue: list[str] = field(default_factory=list)
     queued_messages: list[QueuedMessage] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
+        d.pop("memory_snapshot", None)
         d.pop("steering_queue", None)
         d.pop("queued_messages", None)
         d["unread"] = bool(self.last_event_seq > self.last_read_seq and self.last_event_seq > 0)
@@ -1731,6 +1733,12 @@ class LocalCodeRunner:
         recent = "\n\n".join(prior[-6:])
         return f"{sub_note}Previous conversation in this run:\n{recent}\n\nLatest request:\n{prompt}"
 
+    def _get_memory_snapshot(self, rec: RunRecord) -> str:
+        """Freeze MEMORY.md once per run so mid-run saves never bust provider prompt caches."""
+        if rec.memory_snapshot is None:
+            rec.memory_snapshot = self.memory.load_index(rec.workspace_path) if self.memory is not None else ""
+        return rec.memory_snapshot
+
     async def _run_praisonai_engine(
         self,
         rec: RunRecord,
@@ -1762,7 +1770,7 @@ class LocalCodeRunner:
                 "sub-agents are running are forwarded automatically, and you can also inspect or coordinate with "
                 "list_subagents(), get_subagent_result(subagent_id), and send_subagent_message(subagent_id, message)."
             )
-            mem_index = self.memory.load_index(rec.workspace_path) if self.memory is not None else ""
+            mem_index = self._get_memory_snapshot(rec)
             mem_block = (
                 f"\n\nWorkspace MEMORY.md index (call read_project_memory(topic) for details or save_project_memory to record durable repo conventions):\n{mem_index}"
                 if mem_index
